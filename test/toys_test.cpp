@@ -1,0 +1,245 @@
+#include <set>
+#include "amoled_grid.h"
+#include <cassert>
+#include <cstdio>
+#include <queue>
+using namespace toys;
+struct Panel : esphome::display::Display {
+  void draw_pixel_at(int, int, esphome::Color) override {}
+  esphome::display::DisplayType get_display_type() override { return esphome::display::DISPLAY_TYPE_COLOR; }
+  int get_width_internal() override { return 448; } int get_height_internal() override { return 368; } };
+int count_sand() { int n = 0; for (auto &r : sand::g) for (auto v : r) n += v != 0; return n; }
+int main() {
+  // Lattice matches fill_screen_dots at rotation 0, and every dot maps to its own cell.
+  Panel panel; Recorder rec(panel); MatrixGrid grid(rec); grid.set_rotation(0);
+  static int hits[ROWS][COLS]; int dots = 0;
+  grid.fill_screen_dots([&](int px, int py) { hits[cell_y(py)][cell_x(px)]++; dots++;
+    assert((px - X0) % C == 0 && (py - Y0) % C == 0); return esphome::Color(); });
+  assert(dots == COLS * ROWS);
+  for (auto &r : hits) for (int h : r) assert(h == 1);
+  // Sand keeps its grains whatever gravity, knocks and fingers do, and settles on the low side.
+  open(1); assert(count_sand() == sand::N);
+  float gs[][2] = {{0, 1}, {1, 0}, {0.7f, -0.7f}, {-1, 0.2f}, {0, 0}, {0, -1}};
+  for (auto &gv : gs) { water::gx = gv[0]; water::gy = gv[1];
+    for (int i = 0; i < 200; i++) { if (i % 20 == 0) water::kick = 80; if (i % 7 == 0) water::touch_x = 200, water::touch_y = 150; step(0.04f); }
+    assert(count_sand() == sand::N); }
+  water::gx = 0; water::gy = -1; for (int i = 0; i < 200; i++) step(0.04f);  // upside down: all in the top rows
+  // Settled: no grain can fall up or slide up-diagonally any more.
+  for (int y = 0; y < ROWS; y++) for (int x = 0; x < COLS; x++) if (sand::g[y][x])
+    assert(!sand::free_at(x, y - 1) && !sand::free_at(x - 1, y - 1) && !sand::free_at(x + 1, y - 1));
+  // Mazes: 20 wide, one S and one O, O reachable from S.
+  for (int l = 0; l < marble::N_LEVELS; l++) { int s = 0, o = 0;
+    for (int r = 0; r < ROWS; r++) { assert(strlen(marble::LEVELS[l][r]) == COLS);
+      for (int c = 0; c < COLS; c++) { s += marble::LEVELS[l][r][c] == 'S'; o += marble::LEVELS[l][r][c] == 'O'; } }
+    assert(s == 1 && o == 1);
+    marble::level = l; int sc, sr, oc, orr; marble::find('S', sc, sr); marble::find('O', oc, orr);
+    bool seen[ROWS][COLS] = {}; std::queue<std::pair<int,int>> q; q.push({sc, sr}); seen[sr][sc] = true;
+    while (!q.empty()) { auto [c, r] = q.front(); q.pop();
+      for (auto [dc, dr] : {std::pair{1,0}, {-1,0}, {0,1}, {0,-1}}) { int nc = c + dc, nr = r + dr;
+        if (!marble::wall(nc, nr) && !seen[nr][nc]) { seen[nr][nc] = true; q.push({nc, nr}); } } }
+    assert(seen[orr][oc]); }
+  // Marble: never ends up inside a wall or off screen, whatever the tilt.
+  marble::level = 0; open(2);
+  for (int i = 0; i < 3000; i++) { float a = i * 0.01f; water::gx = cosf(a); water::gy = sinf(a); step(0.04f);
+    if (marble::win_t > 0) continue;
+    assert(marble::x >= -0.11f && marble::x <= COLS - 1 + 0.11f && marble::y >= -0.11f && marble::y <= ROWS - 1 + 0.11f);
+    assert(!marble::wall((int) lroundf(marble::x), (int) lroundf(marble::y))); }
+  // Marble: dropped next to the hole with gravity toward it, it wins and the next level starts.
+  marble::level = 0; marble::reset(); marble::x = 4; marble::y = 15; water::gx = -1; water::gy = 0; active = 2;
+  for (int i = 0; i < 100 && marble::level == 0; i++) step(0.04f);
+  assert(marble::level == 1);
+  // Marble, as played: resting against a wall and rolled along it toward the hole, it drops in. Per level: a start
+  // on the wall the hole sits against, and the tilt that rolls it there.
+  float plays[][4] = {{10, 15, -0.7f, 0.7f}, {14, 15, 0.7f, 0.7f}, {9, 7, -0.7f, 0.7f}};
+  for (int l = 0; l < marble::N_LEVELS; l++) {
+    marble::level = l; marble::reset(); marble::x = plays[l][0]; marble::y = plays[l][1];
+    water::gx = plays[l][2]; water::gy = plays[l][3];
+    for (int i = 0; i < 150 && marble::win_t <= 0; i++) step(0.04f);
+    assert(marble::win_t > 0); }
+  open(3);
+  for (int k = 0; k < 50; k++) { int before = dice::value; tap = true; for (int i = 0; i < 40; i++) step(0.04f);
+    assert(dice::value >= 1 && dice::value <= 6 && dice::jx == 0 && dice::jy == 0 && dice::roll <= 0); (void) before; }
+  // Dice faces have the right number of pips (each pip = 4 dots).
+  for (int v = 1; v <= 6; v++) { dice::value = v; int white = 0;
+    for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) white += dice::color(c, r).r == 250;
+    assert(white == 4 * v); }
+  // Life: a blinker blinks; an empty board reseeds.
+  open(4); memset(life::age, 0, sizeof life::age); life::age[5][4] = life::age[5][5] = life::age[5][6] = 1;
+  life::gen(); assert(life::age[4][5] && life::age[6][5] && !life::age[5][4] && life::age[5][5] == 2);
+  life::gen(); assert(life::age[5][4] && life::age[5][6] && !life::age[4][5]);
+  memset(life::age, 0, sizeof life::age); life::age[0][0] = 1; life::gen();
+  int alive = 0; for (auto &r : life::age) for (auto a : r) alive += a != 0; assert(alive > 30);
+  // Every toy colours every dot without going out of range.
+  for (int t = 0; t < N_SHOWN; t++) { open(t); step(0.04f); for (int py = 0; py < 368; py += 7) for (int px = 0; px < 448; px += 7) toys::color(px, py); }
+  open(-1); assert(active == N_SHOWN - 1); open(N_SHOWN); assert(active == 0);
+  // Flashlight: brightest at the bottom middle (the LED), dark in the top corners.
+  open(FLASHLIGHT); step(0.04f);
+  assert(flashlight::color(COLS / 2, ROWS - 1).r > 150 && flashlight::color(0, 0).r < 30);
+  // Gallery: rows of three tiles; a tap on each icon's middle dot finds it, outside the grid none.
+  for (int i = 0; i < N_SHOWN; i++)
+    assert(tile_at(0, ui::grid_ox(0) + (tile_x(i) + 1) * ui::cell(0), ui::grid_oy(0) + (tile_y(i) + 1) * ui::cell(0)) == i);
+  assert(tile_at(0, 0, 0) == -1 && tile_at(0, 447, ui::grid_oy(0) + 5 * TILE_ROWS * ui::cell(0) + 5) == -1);  // above the toys, under the last row
+  // It scrolls just far enough to bring the last row of tiles onto the screen.
+  { int y = ui::grid_oy(0) + (tile_y(N_SHOWN - 1) + 2) * ui::cell(0) + ui::cell(0) / 2 + 9 - max_scroll(0);
+    assert(max_scroll(0) > 0 && y < ui::view_h(0) && y > ui::view_h(0) - 2 * ui::cell(0)); }
+  // Demo mode lists the faces instead: scrolled to the bottom, the last face's tile is on screen and a tap
+  // in it names that face; the gap under the separator is nothing.
+  faces_only = true;
+  set_claude(false);
+  assert(n_shown > 0 && n_shown < LED_FACES_COUNT);
+  for (int j = 0; j < n_shown; j++) assert(strncmp(LED_FACES[shown[j]].name, "claude_", 7) != 0);
+  set_claude(true);
+  assert(find_face_exact("claude_dizzy") && find_face_exact("claude_cool"));
+  bool seen_default = false, seen_claude = false, seen_logo = false;
+  for (int j = 0; j < n_shown; j++) {
+    std::string n = LED_FACES[shown[j]].name;
+    seen_default |= n == "default"; seen_claude |= n == "claude_default"; seen_logo |= n == "logo";
+  }
+  assert(!seen_default && seen_claude && seen_logo);
+  scroll = max_scroll(0);
+  assert(scroll > 0);
+  int last = n_shown - 1;
+  int fx = ui::grid_ox(0) + (FACE_X[last % 2] + 4) * ui::cell(0);
+  int fy = ui::grid_oy(0) + (int) ((FACE_ROW0 + (last / 2) * FACE_PITCH + 2) * ui::cell(0)) - scroll;
+  assert(fy >= 0 && fy < ui::view_h(0));
+  assert(tile_at(0, fx, fy) == FACE_TILE + shown[last]);
+  assert(tile_at(0, fx, fy + (int) ((FACE_PITCH - 0.2f) * ui::cell(0))) == -1);
+  scroll = 0;
+  // Where the first toy's tile was is now the first face.
+  assert(tile_at(0, ui::grid_ox(0) + 2 * ui::cell(0), ui::grid_oy(0) + 2 * ui::cell(0)) == FACE_TILE + shown[0]);
+  assert(max_scroll(0) > 0);
+  faces_only = false;
+  assert(tile_at(0, ui::grid_ox(0) + 2 * ui::cell(0), ui::grid_oy(0) + 2 * ui::cell(0)) == 0);
+  // Icons: every one has a lit dot at some time; the dice cycle through all six faces.
+  for (int i = 0; i < N_SHOWN; i++) { int lit = 0;
+    for (float t = 0; t < 4; t += 0.1f) for (int y = 0; y < 3; y++) for (int x = 0; x < 3; x++) { auto c = icon(i, x, y, t); lit += (c.r | c.g | c.b) > 30; }
+    assert(lit > 0); }
+  // The apps' icons move: the lit dots' shape changes over time, not just their brightness.
+  for (int i = POMODORO; i < N_SHOWN; i++) { std::set<int> shapes;
+    for (float t = 0; t < 6; t += 0.05f) { int m = 0;
+      for (int k = 0; k < 9; k++) { auto c = icon(i, k % 3, k / 3, t); m |= (c.r + c.g + c.b > 250) << k; }
+      shapes.insert(m); }
+    assert(shapes.size() >= 3); }
+  { int faces = 0; for (float t = 0; t < 3.6f; t += 0.6f) faces += icon(3, 1, 1, t).r > 200; assert(faces == 3); }
+  // The drifting clock stays inside the lattice at both orientations, and the time's digits count up as
+  // draw_time's did (two 3x5 digits of "12", two of "34", the colon).
+  { Panel p; Recorder rec(p); MatrixGrid g(rec);
+    for (int rot : {0, 90}) { g.set_rotation(rot); for (float t = 0; t < 60; t += 0.04f) { draw_drifting_time(g, rot, 23, 59, esphome::Color::WHITE, t); rec.flush(); } }
+    int dots = 0, d1234 = 0;
+    time_dots(12, 34, 0, 0, [&](int, int) { dots++; });
+    for (int d : {1, 2, 3, 4}) digit_dots(d, 0, 0, [&](int, int) { d1234++; });
+    assert(dots == d1234 + 2); }
+  // Apps. The upright ones draw without leaving the screen's dot rows at either orientation, with and without data.
+  for (int pass = 0; pass < 2; pass++) {
+    for (int r : {0, 90}) { rot = r; grid.set_rotation(r);
+      for (int t = POMODORO; t < N_SHOWN; t++) { open(t); tap = pass; step(0.04f); if (upright()) draw(grid); rec.flush(); } }
+    set_data("media", "Zażółć: gęś"); assert(media::title.find('?') != std::string::npos && media::title.find(':') != std::string::npos);
+    set_data("media_state", "playing"); set_data("claude", "approve"); set_data("dial", "80");
+  }
+  assert(media::playing && fabsf(dial::level - 0.8f) < 1e-3f);
+  set_data("dial", "unavailable"); assert(fabsf(dial::level - 0.8f) < 1e-3f);
+  rot = 0; event.clear();
+  // Pomodoro: tap starts it, it counts down, runs out once with an event, and is ready again.
+  open(POMODORO); pomodoro::c.set(1); tap = true; step(0.05f); assert(pomodoro::c.running && keep_open());
+  for (int i = 0; i < 30 && event.empty(); i++) step(0.05f);
+  assert(event == "pomodoro:done" && !pomodoro::c.running && pomodoro::c.left == 1); event.clear();
+  // A drag sets the minutes while paused: past the dead zone, a minute per MIN_PX, 1-99; not while running.
+  pomodoro::c.set(25 * 60); touch_start(); drag(5); assert(pomodoro::c.left == 25 * 60);
+  drag(Countdown::DEAD_PX + 5 * Countdown::MIN_PX); assert(pomodoro::c.left == 30 * 60);
+  tap = true; step(0.05f); assert(!pomodoro::c.running);  // a short drag is not a tap
+  drag(-5000); assert(pomodoro::c.left == 60); drag(5000); assert(pomodoro::c.left == 99 * 60);
+  pomodoro::c.set(25 * 60); pomodoro::c.running = true; touch_start(); drag(200); assert(pomodoro::c.total == 25 * 60);
+  pomodoro::c.set(pomodoro::LENGTH);
+  // Timer: tilting right adds minutes, left takes them, never under one.
+  open(TIMER); water::gx = 1; water::gy = 0; for (int i = 0; i < 25; i++) step(0.05f);
+  assert(timer::c.total > 300 && timer::c.left == timer::c.total);
+  water::gx = -1; for (int i = 0; i < 400; i++) step(0.05f); assert(timer::c.total == 60);
+  // Remote: a tap in the middle of each button names it; the gaps are nothing.
+  open(REMOTE);
+  for (int i = 0; i < 6; i++) { tap = true; water::touch_x = X0 + (3 + 7 * (i % 3)) * C; water::touch_y = Y0 + (3 + 9 * (i / 3)) * C;
+    step(0.04f); assert(event == "remote:" + std::to_string(i + 1)); event.clear(); }
+  assert(remote::tile(6, 3) == -1 && remote::tile(3, 7) == -1);
+  // Dial: a drag sets it, lifting the finger reports it once.
+  open(DIAL); dial::level = 0.5f; touch_start(); drag(100); released = true; step(0.04f);
+  assert(event == "dial:100"); event.clear(); released = true; step(0.04f); assert(event.empty());
+  // Buddy's face: the five states, any claude_* face by name, and the default for what it doesn't know.
+  for (auto [st, face] : {std::pair{"busy", "claude_thinking"}, {"approve", "claude_surprised"}, {"done", "claude_happy"},
+                          {"error", "claude_error"}, {"idle", "claude_default"}, {"dizzy", "claude_dizzy"},
+                          {"sleeping", "claude_sleeping"}, {"nonsense", "claude_default"}, {"", "claude_default"}}) {
+    buddy::state = st; assert(buddy::face_name() == face); }
+  // Clawd's motion stays within a third of a dot, and a hop only goes up.
+  for (auto *m = CLAWD_MOTIONS; ; m++) { for (float t = 0; t < 20; t += 0.04f) { float dx, dy;
+      clawd_motion(m->face ? m->face : "claude_default", t, dx, dy);
+      assert(fabsf(dx) <= 7.5f && fabsf(dy) <= 7.5f && (!m->hop || dy <= 0)); }
+    if (!m->face) break; }
+  // Media and Buddy: gestures become events.
+  open(MEDIA); swipe = 1; step(0.04f); assert(event == "media:next"); event.clear();
+  open(BUDDY); buddy::state = "approve"; assert(keep_open()); shake = true; step(0.04f);
+  assert(event == "buddy:deny" && buddy::state == "idle"); event.clear();
+  // Snake: steered round in circles it never leaves the lattice, and it grows when it eats.
+  open(SNAKE); water::gx = 1; water::gy = 0;
+  snake::fx = snake::bx[0] + 1; snake::fy = snake::by[0]; step(0.1f); step(0.1f); assert(snake::len == 4);
+  for (int i = 0; i < 2000; i++) { float a = i * 0.05f; water::gx = cosf(a); water::gy = sinf(a); step(0.1f);
+    for (int k = 0; k < snake::len; k++) assert(snake::bx[k] < COLS && snake::by[k] < ROWS); }
+  // The level's bubble is green when flat.
+  water::gx = water::gy = 0; assert(level::color(COLS / 2, ROWS / 2).g > 200 && level::deg() < 0.1f);
+  // Stopwatch: a tap starts it, it keeps real time, a shake zeroes it.
+  open(STOPWATCH); stopwatch::running = false; stopwatch::t = 0; tap = true; step(0); for (int i = 0; i < 50; i++) step(0.03f);
+  assert(stopwatch::running && fabsf(stopwatch::t - 1.5f) < 0.01f && keep_open());
+  shake = true; step(0.04f); assert(stopwatch::t == 0 && !stopwatch::running && caption == "0:00.0");
+  // Metronome: a drag sets the tempo within its range and is not a tap; a tap starts it, a beat every 60 / bpm s.
+  open(METRONOME); metronome::running = false; touch_start(); drag(10000); assert(metronome::bpm == metronome::MAX_BPM);
+  drag(-10000); assert(metronome::bpm == metronome::MIN_BPM); tap = true; step(0.04f); assert(!metronome::running);
+  metronome::bpm = 120; touch_start(); tap = true; step(0); for (int i = 0; i < 100; i++) step(0.02f);
+  assert(metronome::running && fabsf(metronome::beats - 4) < 0.01f);
+  // Fire: hot at the low edge and cold at the far one, whichever way is down.
+  open(FIRE);
+  for (auto &gv : {std::pair{0.0f, 1.0f}, {1.0f, 0.0f}}) { water::gx = gv.first; water::gy = gv.second;
+    for (int i = 0; i < 100; i++) step(0.05f);
+    int low = 0, far = 0;
+    for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) {
+      if (gv.second ? r == ROWS - 1 : c == COLS - 1) low += fire::heat[r][c];
+      if (gv.second ? r == 0 : c == 0) far += fire::heat[r][c]; }
+    assert(low > 100 * (gv.second ? COLS : ROWS) && far < 20 * (gv.second ? COLS : ROWS)); }
+  // Bricks: the ball stays on the lattice and bricks only go; with the paddle kept under the ball the wall is cleared.
+  open(BRICKS); water::gx = 0; water::gy = 1;
+  for (int i = 0, was = bricks::left; i < 200000 && !bricks::cleared; i++) {
+    water::touch_x = X0 + C * std::clamp((int) lroundf(bricks::bx) + rand() % 5 - 2, 0, COLS - 1); water::touch_y = 300;
+    step(0.04f);
+    assert(bricks::bx >= -0.5f && bricks::bx <= COLS - 0.5f && bricks::by >= -0.5f && bricks::by <= ROWS + 1);
+    assert(bricks::left <= was || bricks::left == bricks::BRICK_ROWS * COLS / 2); was = bricks::left; }
+  assert(bricks::cleared == 1);
+  // ... and left alone, the balls run out and it starts over with three.
+  for (int i = 0; i < 20000; i++) { water::gx = -1; step(0.04f); assert(bricks::lives >= 1 && bricks::lives <= 3); }
+  // Repeat: tapping the sequence back grows it by one; a wrong pad starts over.
+  auto press = [](int pad) { water::touch_x = X0 + C * (pad % 2 ? 15 : 4); water::touch_y = Y0 + C * (pad / 2 ? 12 : 3); tap = true; step(0.04f); };
+  open(REPEAT); assert(repeat::len == 1);
+  for (int round = 1; round <= 5; round++) {
+    for (int i = 0; i < 400 && repeat::phase != repeat::PLAYING; i++) step(0.04f);
+    assert(repeat::phase == repeat::PLAYING && repeat::len == round);
+    for (int k = 0; k < round; k++) press(repeat::seq[k]); }
+  assert(repeat::len == 6);
+  for (int i = 0; i < 400 && repeat::phase != repeat::PLAYING; i++) step(0.04f);
+  press((repeat::seq[0] + 1) % 4); assert(repeat::phase == repeat::WRONG);
+  for (int i = 0; i < 60; i++) step(0.04f);
+  assert(repeat::len == 1);
+  // Blocks: every piece has four dots at every turn; a full row goes and what was above comes down; whatever the
+  // tilt, taps and shakes, the piece stays in the well and off the settled dots.
+  for (int p = 0; p < 7; p++) for (int r = 0; r < 4; r++) { int n = 0;
+    for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) n += blocks::cell(p, r, i, j);
+    assert(n == 4); }
+  open(BLOCKS); blocks::reset();
+  memset(blocks::field, 0, sizeof blocks::field); memset(blocks::field[blocks::H - 1], 1, blocks::W);
+  blocks::field[blocks::H - 2][0] = 2; blocks::field[blocks::H - 1][4] = 0;
+  blocks::p = 0; blocks::r = 1; blocks::y = 0;  // the long one upright, dropped into the gap
+  { int i = 0; while (!blocks::cell(0, 1, i, 0)) i++; blocks::x = 4 - i; }
+  assert(blocks::fits(1, blocks::x, 0));
+  shake = true; step(0.04f);
+  assert(blocks::lines == 1 && blocks::field[blocks::H - 1][0] == 2 && blocks::field[blocks::H - 1][4] == 1 && !blocks::field[blocks::H - 1][1]);
+  rot = 90;
+  for (int i = 0; i < 20000; i++) { water::gy = sinf(i * 0.013f); water::gx = 0; tap = i % 17 == 0; shake = i % 211 == 0; swipe = i % 37 == 0;
+    step(0.04f);
+    if (blocks::over <= 0) assert(blocks::fits(blocks::r, blocks::x, blocks::y)); }
+  rot = 0; water::gx = 0; water::gy = 1;
+  puts("ok");
+}
