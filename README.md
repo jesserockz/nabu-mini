@@ -2,6 +2,8 @@
 
 A small Home Assistant voice satellite on the **Waveshare ESP32-S3-Touch-AMOLED-1.8 (v2)**. It wears the Casita face from the [Voice PE: Casita LED mod](https://github.com/marcinbauer-ohf/voice-pe-casita-face), drawn as a 20×10 grid of round dots on the AMOLED. Faces react to voice assistant state in real time; it also has toys, small apps and a battery.
 
+![Nabu Mini in its casita-shaped case, showing the happy face](images/nabu-mini.jpg)
+
 ---
 
 > [!NOTE]
