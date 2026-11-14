@@ -264,8 +264,9 @@ binary_sensor:
 
 interval:
   # PWR button: wired to the AXP2101's PWRON pin, not a GPIO. The PMU latches press flags in
-  # IRQ status 0x49 (bit3 short, bit2 long; write 1 to clear), enabled in 0x41. Holding it for the
-  # PMU's off time (reg 0x27) still powers the board off in hardware.
+  # IRQ status 0x49 (bit3 short, bit2 long, bits 1:0 the pin's edges; write 1 to clear), enabled in 0x41.
+  # Holding it for the PMU's off time (reg 0x27, 4 s) powers the board off in hardware; from the long
+  # press on, the screen counts down to it (power_hold_ms, drawn at the end of the display lambda).
   - interval: 100ms
     then:
       - lambda: |-
@@ -274,14 +275,15 @@ interval:
           if (!ready) {
             reg = 0x41;
             if (id(bus_a).write_readv(0x34, &reg, 1, &v, 1) != i2c::ERROR_OK) return;
-            uint8_t en[2] = {0x41, (uint8_t) (v | 0x0C)};
+            uint8_t en[2] = {0x41, (uint8_t) (v | 0x0F)};
             uint8_t clr[2] = {0x49, 0xFF};
-            // Long press after 1 s, close to BOOT's 0.7 s: 0x27 bits 5:4 = 00. The other bits (power-off hold) stay.
+            // Long press after 1 s, close to BOOT's 0.7 s: 0x27 bits 5:4 = 00. Power off after 4 s held: bits 3:2 = 00,
+            // so the power-off animation knows when the cut comes. The power-on time (bits 1:0) stays.
             reg = 0x27;
             uint8_t key;
             if (id(bus_a).write_readv(0x34, &reg, 1, &key, 1) != i2c::ERROR_OK) return;
             ESP_LOGD("button", "PMU key timing 0x27 = 0x%02X", key);
-            uint8_t lp[2] = {0x27, (uint8_t) (key & ~0x30)};
+            uint8_t lp[2] = {0x27, (uint8_t) (key & ~0x3C)};
             if (id(bus_a).write(0x34, lp, 2) != i2c::ERROR_OK) return;
             if (id(bus_a).write(0x34, en, 2) != i2c::ERROR_OK || id(bus_a).write(0x34, clr, 2) != i2c::ERROR_OK) return;
             ready = true;
@@ -314,11 +316,22 @@ interval:
             }
             vbus_was = vbus;
           }
+          // Still on 4 s into the countdown, ~1 s past the cut: the release was missed, so stop it (no stuck black screen).
+          if (id(power_hold_ms) && millis() - id(power_hold_ms) > 4000) id(power_hold_ms) = 0;
           reg = 0x49;
-          if (id(bus_a).write_readv(0x34, &reg, 1, &v, 1) != i2c::ERROR_OK || !(v & 0x0C)) return;
-          uint8_t clr[2] = {0x49, (uint8_t) (v & 0x0C)};
+          if (id(bus_a).write_readv(0x34, &reg, 1, &v, 1) != i2c::ERROR_OK || !(v & 0x0F)) return;
+          uint8_t clr[2] = {0x49, (uint8_t) (v & 0x0F)};
           id(bus_a).write(0x34, clr, 2);
-          id(button_pressed).execute("power", (v & 0x04) ? "long" : "short");
+          // Long press: the power-off countdown starts, on a woken screen at full brightness. After it, an edge on
+          // PWRON can only be the release (either polarity, and it can come in the same read): back to what was on.
+          if (v & 0x04) {
+            id(power_hold_ms) = millis();
+            id(is_sleeping) = false;
+            id(idle_since_ms) = 0;
+            id(brightness_actual) = id(matrix_brightness).state / 100.0f;
+          }
+          if (v & 0x03) id(power_hold_ms) = 0;
+          if (v & 0x0C) id(button_pressed).execute("power", (v & 0x04) ? "long" : "short");
   # QMI8658 IMU (0x6B), accelerometer only: turns the face (face_rotation) to match how the device is held,
   # makes it look toward a tilt (look_x/y), wakes on movement and reacts to a shake.
   # Runs at ±16 g, 500 Hz into the chip's FIFO, so slams (a few ms) aren't missed: every read takes all the samples
@@ -492,9 +505,10 @@ light:
     pin: GPIO17
     num_leds: 1
     chipset: WS2812
+    rmt_symbols: 48  # the S3 has 4 TX channels x 48; the default 192 takes them all and the next strip fails
     rgb_order: GRB
     default_transition_length: 0.3s
-    effects:
+    effects: &led_effects
       - pulse:
           name: "Pulse"
           transition_length: 1s
@@ -519,6 +533,17 @@ light:
       - addressable_rainbow:
           name: "Rainbow"
           speed: 15
+  # 3 more WS2812s on their own data line.
+  - platform: esp32_rmt_led_strip
+    id: leds2
+    name: "LEDs 2"
+    pin: GPIO39
+    num_leds: 3
+    chipset: WS2812
+    rmt_symbols: 48
+    rgb_order: GRB
+    default_transition_length: 0.3s
+    effects: *led_effects
 
 switch:
   # Offline mode: the pet acts as if HA were away (offline badge, talking does nothing) while Wi-Fi and HA stay
@@ -676,7 +701,7 @@ touchscreen:
     id: touch
     # Polled: with interrupt_pin: GPIO13 no touch ever reached the firmware.
     update_interval: 50ms
-    reset_pin: GPIO39
+    # No reset_pin: GPIO39 is a free pin on the header (the 3 extra LEDs), it starts fine from power-on.
     # The touch layer is portrait (368x448) and isn't turned with the display's rotation: 270. Swap and mirror
     # it into display coordinates (checked by tapping the four corners), with calibration for the swapped axes.
     transform:
@@ -728,8 +753,12 @@ touchscreen:
             ui::to_upright(r, touches[0].x, touches[0].y, ux1, uy1);
             ui::edge_held = id(display_mode) != 5 ? 0 : uy1 < ui::OPEN_EDGE ? 1 : uy1 >= ui::view_h(r) - ui::OPEN_EDGE ? 2 : 0;
             if (id(display_mode) == 14 && toys::active < 0) {
+              toys::drag_x0 = ux1;
               toys::drag_y0 = uy1;
               toys::scroll_from = toys::scroll;
+              toys::rec_held = toys::on_recent(r, uy1);
+              toys::scroll_v = 0;  // a finger stops the coasting list
+              toys::drag_ms = 0;
               toys::handle_held = uy1 < ui::grid_oy(r) + (ui::top_row(r) + 1) * ui::cell(r);
             } else if (id(display_mode) == 14) {
               toys::handle_held = uy1 < ui::OPEN_EDGE;  // in a toy: on the back handle's edge band
@@ -776,7 +805,16 @@ touchscreen:
             if (toys::active < 0 && !toys::handle_held) {
               int r = id(face_rotation), ux1, uy1;
               ui::to_upright(r, touches[0].x, touches[0].y, ux1, uy1);
-              toys::scroll = std::clamp(toys::scroll_from + toys::drag_y0 - uy1, 0, toys::max_scroll(r));
+              int dx = ux1 - toys::drag_x0, dy = uy1 - toys::drag_y0;
+              if (toys::rec_held && abs(dx) > abs(dy)) {  // the recent toys go sideways with the finger
+                toys::rec_dx = dx;
+                toys::scroll = toys::scroll_from;
+                toys::scroll_v = 0;
+              } else {
+                toys::rec_dx = 0;
+                toys::drag_scroll(r, toys::scroll_from - dy, millis());
+                if (abs(dy) > 10) toys::names_touch(millis());  // the names show while it is dragged
+              }
             }
             // A drag up / down, as the face is turned: the flashlight brightens the beam and the LED or dims them
             // (LED set at most every 100 ms), the dial sets its level.
@@ -814,7 +852,9 @@ touchscreen:
           else
             id(touch_gesture) = dy > 0 ? "swipe_down" : "swipe_up";
           id(hold_k) = 0;
-          toys::dragging = false;  // the finger is up (handle_held stays, read below)
+          toys::dragging = false;  // the finger is up (handle_held and rec_held stay, read below)
+          toys::rec_dx = 0;
+          if (toys::handle_held || millis() - toys::drag_ms > 120) toys::scroll_v = 0;  // it rested before lifting: no coast
           ui::edge_held = 0;
           if (id(hold_ramp)) {
             id(hold_ramp) = 0;
@@ -857,6 +897,10 @@ touchscreen:
                       ui::to_upright(r, id(touch_x1), id(touch_y1), ux1, uy1);
                       toys::released = true;
                       if (toys::active < 0) {
+                        if (toys::rec_held && (g == "swipe_left" || g == "swipe_right")) {
+                          toys::clear_recent();  // the recent toys, swiped away
+                          return;
+                        }
                         if (g == "swipe_down" && (toys::scroll_from == 0 || toys::handle_held)) {
                           id(display_mode) = 5;  // pulled down from the top, or by the handle: back to the face
                           return;
@@ -869,6 +913,12 @@ touchscreen:
                         } else if (i >= 0) { toys::open(i); toys::shown_ms = millis(); }
                       } else if (toys::handle_held && g == "swipe_left") {
                         id(display_mode) = 5;  // right to left along the back handle: back to the face
+                        return;
+                      } else if (toys::active == toys::BUDDY && toys::handle_held && g == "swipe_down") {
+                        id(display_mode) = 13;  // Buddy: down from the top edge opens the control sheet, as on the face
+                        id(drawer_page) = 0;
+                        id(drawer_return) = 14;
+                        id(controls_close).execute();
                         return;
                       } else if (toys::active == toys::FLASHLIGHT && (g == "swipe_left" || g == "swipe_right")) {
                         toys::flashlight::next_color(g == "swipe_left" ? 1 : -1);
@@ -904,12 +954,16 @@ touchscreen:
                             } else if (icon == 1) {
                               id(claude_mode).toggle();
                               id(controls_close).execute();
+                            } else if (icon == 3) {
+                              id(mic_mute).toggle();
+                              id(controls_close).execute();
                             } else if (up && id(drawer_page) == 1) {
                               id(drawer_page) = 0;
                               id(controls_close).execute();
                             } else if (up || (g == "tap" && uy0 >= ui::sheet_h(r))) {
-                              id(display_mode) = 5;
+                              id(display_mode) = id(drawer_return);  // the face, or Buddy if it was opened from there
                               id(face_name) = "default";
+                              if (id(drawer_return) == 14) id(toy_close).execute();
                             } else if (id(drawer_page) == 0) {
                               id(controls_touch).execute();
                             } else {
@@ -935,6 +989,7 @@ touchscreen:
                               - lambda: |-
                                   id(display_mode) = 13;
                                   id(drawer_page) = 0;
+                                  id(drawer_return) = 5;
                               - script.execute: controls_close
                             else:
                               - if:
@@ -1250,6 +1305,7 @@ api:
             id(idle_since_ms) = 0;
             id(display_mode) = 13;
             id(drawer_page) = 0;
+            id(drawer_return) = 5;
         - script.execute: controls_close
     # Data for the apps (toys::set_data in amoled_grid.h). key: media, media_state, dial, claude. An agent asking for approval (claude = approve) opens Buddy by itself.
     - service: app_data
@@ -1259,6 +1315,7 @@ api:
       then:
         - lambda: |-
             toys::set_data(key, value);
+            if (key == "claude") id(led_refresh).execute();  // Buddy's LED follows the agent's state
             if (key == "claude" && value == "approve" && id(boot_complete) && id(voice_assistant_phase) == 1) {
               id(is_sleeping) = false;
               id(idle_since_ms) = 0;
@@ -1272,8 +1329,12 @@ time:
     id: ha_time
 
 wifi:
-  ssid: !secret wifi_ssid
-  password: !secret wifi_password
+  networks:
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+    # The phone's hotspot, away from home; the Fake HA app on the phone stands in for HA (fake-ha/).
+    - ssid: !secret hotspot_ssid
+      password: !secret hotspot_password
 
 globals:
   - id: muted_by_flat  # kept across restarts like the mute itself, so picking it up still unmutes
@@ -1300,6 +1361,10 @@ globals:
     type: int
     restore_value: false
     initial_value: '0'
+  - id: drawer_return  # control sheet: the display mode it closes to: 5 the face, 14 Buddy (opened from there)
+    type: int
+    restore_value: false
+    initial_value: '5'
   - id: demo_step  # demo mode: the next step of demo_loop's show
     type: int
     restore_value: false
@@ -1409,6 +1474,10 @@ globals:
     type: uint32_t
     restore_value: false
     initial_value: '0'
+  - id: power_hold_ms  # PWR held past the long press (millis, 0 = not): the power-off animation plays until the PMU cuts
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
   - id: volume_level
     type: float
     restore_value: false
@@ -1458,6 +1527,16 @@ script:
           }
           if (was_flashlight) { was_flashlight = false; off(); }
           if (!id(led_follows_face).state) return;
+          // Buddy: Clawd's orange, pulsing while the agent works, faster while it asks; red on an error.
+          if (x == "buddy" && !id(mic_mute).state) {
+            const std::string &st = toys::buddy::state;
+            auto call = id(leds).turn_on();
+            if (st == "error") call.set_rgb(1, 0.13f, 0); else call.set_rgb(1, 0.36f, 0.17f);
+            call.set_brightness(0.7);
+            call.set_effect(st == "busy" ? "Pulse" : st == "approve" || st == "error" ? "Fast Pulse" : "None");
+            call.perform();
+            return;
+          }
           auto show = [](float r, float g, float b, const char *effect) {
             auto call = id(leds).turn_on();
             call.set_rgb(r, g, b);
@@ -1479,6 +1558,11 @@ script:
           std::string name = x.substr(5);
           const Face *face = find_face_exact(name);
           if (face == nullptr) { off(); return; }
+          if (name == "charging" && !std::isnan(id(battery_level).state)) {  // the level's colour, as the face
+            Color c = battery_color(id(battery_level).state);
+            show(c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, "Pulse");
+            return;
+          }
           // Most common colour in the first frame (a face has a few dozen dots, so the O(n^2) count is fine).
           const uint8_t *f = face->f[0];
           int best = -1, best_n = 0;
@@ -1665,8 +1749,9 @@ script:
       - delay: 8s
       - lambda: |-
           if (id(display_mode) == 13) {
-            id(display_mode) = 5;
+            id(display_mode) = id(drawer_return);
             id(face_name) = "default";
+            if (id(drawer_return) == 14) id(toy_close).execute();
           }
   # The hold gesture fired (see touchscreen on_update): start listening from the idle face, or cancel it.
   - id: hold_fire
@@ -1689,6 +1774,7 @@ script:
           } else if (id(boot_complete) && id(voice_assistant_phase) == 1 && id(display_mode) == 5) {
             toys::active = -1;  // the gallery
             toys::scroll = 0;
+            toys::scroll_v = 0;
             id(display_mode) = 14;
             id(toy_close).execute();
           }
@@ -2047,6 +2133,15 @@ display:
             for (auto &ch : tip) if (ch == '_') ch = ' ';
             draw_tip(rec, id(face_rotation), id(ui_font), tip.c_str());
           }
+          // PWR held to power off: over everything, the boot logo backwards (the circuit undraws, the house shrinks
+          // to a dot), then black until the PMU cuts the power 4 s into the press. The countdown starts at the
+          // long press (1 s in), so its 11 frames have ~3 s. Tuning knob: 225 ms a frame leaves ~0.4 s of black.
+          if (id(power_hold_ms)) {
+            rec.fill(Color::BLACK);
+            int f = 10 - (int) ((millis() - id(power_hold_ms)) / 225);
+            if (f >= 0)
+              for (const uint8_t *d = find_face("logo")->f[f]; *d != 255; d += 5) bg.draw_dot(d[0], d[1], Color(d[2], d[3], d[4]));
+          }
           uint32_t f0 = micros();
           if (rec.flush()) stat_us += micros() - f0, stat_n++;
           uint32_t now = millis();
@@ -2194,14 +2289,14 @@ display:
             const uint32_t READOUT_MS = 1500;
             bool readout = id(sheet_readout) && millis() - id(sheet_readout_ms) < READOUT_MS;
             draw_drawer(grid, rec, id(face_rotation), id(speaker_media_player).volume, id(matrix_brightness).state / 100.0f,
-                        id(battery_level).state, id(battery_charging).state, id(claude_mode).state, readout, millis());
+                        id(battery_level).state, id(battery_charging).state, id(claude_mode).state, id(mic_mute).state, readout, millis());
           if (readout) {
             static ui::View rv(rec);
             int r = id(face_rotation), cell = ui::cell(r), s = id(sheet_readout);
             rv.set_rotation(r);
             float pct = s == 1 ? id(speaker_media_player).volume * 100 : s == 2 ? id(matrix_brightness).state : id(battery_level).state;
             Color c = s == 1 ? Color(0x4f, 0xa3, 0xff) : s == 2 ? Color(0xff, 0xc2, 0x4a)
-                    : id(battery_charging).state || pct > 50 ? Color(0x4c, 0xd9, 0x64) : pct > 20 ? Color(0xff, 0xc2, 0x4a) : Color(0xff, 0x45, 0x3a);
+                    : battery_color(id(battery_charging).state ? 100 : pct);
             if (!std::isnan(pct))
               rv.printf(ui::view_w(r) / 2, ui::grid_oy(r) + (ui::top_row(r) + ui::SEP_ROW) * cell + cell / 2, id(ui_font), c,
                         display::TextAlign::CENTER, "%d %%", (int) roundf(pct));
@@ -2329,7 +2424,8 @@ display:
         if (id(claude_mode).state && find_face_exact("claude_" + render_face)) render_face = "claude_" + render_face;
         const Face* face = find_face(render_face);
         static const Face* last_face = nullptr;
-        if (face != last_face) { last_face = face; face_cur_frame = 0; face_last_switch = now; }
+        static uint32_t face_since = 0;  // when this face came up, for the charging face's steps
+        if (face != last_face) { last_face = face; face_cur_frame = 0; face_last_switch = face_since = now; }
         const uint32_t frame_ms = (uint32_t) id(face_frame_ms).state;
         if (face->nf > 1 && now - face_last_switch >= frame_ms) {
           face_last_switch = now;
@@ -2343,6 +2439,11 @@ display:
           int s = id(timer_left);
           if (s >= 3600) draw_time(grid, s / 3600, s / 60 % 60, Color(255, 136, 0));
           else draw_time(grid, s / 60, s % 60, Color(255, 136, 0));
+        } else if (render_face == "charging" && !std::isnan(id(battery_level).state)) {
+          // The battery as it is (level and colour), charging on from there; the frames in led_faces.h are for
+          // the gallery and for when the level isn't known yet.
+          charging_dots(id(battery_level).state, (now - face_since) / std::max(frame_ms, (uint32_t) 1),
+                        [&](int x, int y, Color c) { it.draw_dot(x, y, c); });
         } else if (render_face == "sleeping" && id(sleep_clock).state && clock.is_valid()) {
           // Sleep clock: dim white, drifting over the whole screen and bouncing off its edges (no burn-in).
           draw_drifting_time(grid, id(face_rotation), clock.hour, clock.minute, Color(200, 200, 200), millis() / 1000.0f);
@@ -2518,6 +2619,7 @@ display:
           if (!toys::event.empty()) {  // "app:action", to HA (and the bell, for a countdown)
             size_t colon = toys::event.find(':');
             id(app_event).execute(toys::event.substr(0, colon), toys::event.substr(colon + 1));
+            if (toys::event.rfind("buddy:", 0) == 0) id(led_refresh).execute();  // answered: its state changed
             toys::event.clear();
           }
           if (toys::upright()) {  // the apps made of digits: on the face's dots, turned with it
@@ -2532,7 +2634,7 @@ display:
             toys::faces_only = id(demo_mode).state;
             toys::scroll = 0;
           }
-          if (toys::active < 0) toys::draw_gallery(rec, id(face_rotation), toy_now / 1000.0f, (uint32_t) id(face_frame_ms).state, id(claude_mode).state);
+          if (toys::active < 0) toys::draw_gallery(rec, id(face_rotation), toy_now / 1000.0f, (uint32_t) id(face_frame_ms).state, id(claude_mode).state, id(dbg_font));
           if (toys::active == toys::IMU) {
             // IMU toy: impact test (imu_snap.h). Three lanes, X/Y/Z, each column one 50 ms read: the biggest swing
             // away from the slow average, ±8 g over the lane. Below: the live tilt and the last slam, as classified.

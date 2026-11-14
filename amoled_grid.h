@@ -173,12 +173,12 @@ inline int grid_ox(int rot) { return (view_w(rot) - 20 * cell(rot)) / 2; }
 inline int grid_oy(int rot) { return (view_h(rot) - 10 * cell(rot)) / 2; }
 inline int top_row(int rot) { return -(grid_oy(rot) / cell(rot)); }
 // Control drawer (display mode 13), in dot rows from the screen's top row: three bars of BAR_W dots (volume,
-// brightness, battery), a separator (where a dragged slider's value prints), two 3x3 icons on ICON_ROW (Claude
-// mode at ICON_X[0], the actions page at ICON_X[1]) and a handle; SHEET_ROWS rows in all, a tap below them closes
+// brightness, battery), a separator (where a dragged slider's value prints), three icons on ICON_ROW (Claude
+// mode at ICON_X[0], the mic mute at ICON_X[1], the actions page at ICON_X[2]) and a handle; SHEET_ROWS rows in all, a tap below them closes
 // it. The actions page keeps its handle on ACTIONS_HANDLE_ROW.
 constexpr int BAR_X = 2, BAR_W = 16, VOL_ROW = 1, BRI_ROW = 4, BAT_ROW = 7, SEP_ROW = 9, ICON_ROW = 11, HANDLE_ROW = 13,
               SHEET_ROWS = 14, DEMO_ROW = 10, ACTIONS_HANDLE_ROW = 12;  // the bars 3 rows apart: each one's touch band is its row ± 1
-constexpr int ICON_X[2] = {4, 12};  // the icons' left columns (Clawd is 5 wide, the dots 3)
+constexpr int ICON_X[3] = {3, 9, 14};  // the icons' left columns (Clawd is 5 wide, the mic and the dots 3)
 inline int row_at(int rot, int uy) { return (int) floorf((uy - grid_oy(rot)) / (float) cell(rot)) - top_row(rot); }
 inline int sheet_h(int rot) { return grid_oy(rot) + (top_row(rot) + SHEET_ROWS) * cell(rot); }
 inline void to_panel(int rot, int ux, int uy, int &px, int &py) {
@@ -202,11 +202,12 @@ inline int slider_at(int rot, int uy) {
   if (abs(r - BAT_ROW) <= 1) return 3;
   return 0;
 }
-// Which icon a tap at upright (ux, uy) hit: 0 none, 1 Claude mode, 2 the actions page (the icon's rows and one
-// either side; the left / right half of the row).
+// Which icon a tap at upright (ux, uy) hit: 0 none, 1 Claude mode, 2 the actions page, 3 the mic mute (the icon's
+// rows and one either side; the row in thirds, split halfway between the icons).
 inline int icon_at(int rot, int ux, int uy) {
   if (abs(row_at(rot, uy) - ICON_ROW) > 2) return 0;
-  return ux < view_w(rot) / 2 ? 1 : 2;
+  int col = (ux - grid_ox(rot)) / cell(rot);
+  return col < 8 ? 1 : col < 13 ? 3 : 2;
 }
 inline float slider_value(int rot, int ux) {
   float x0 = grid_ox(rot) + BAR_X * cell(rot);
@@ -373,6 +374,27 @@ inline void draw_drifting_time(MatrixGrid &g, int rot, int a, int b, esphome::Co
   });
 }
 
+// The battery's colour for its level: green over 50 %, yellow over 20 %, else red.
+inline esphome::Color battery_color(float pct) {
+  return pct > 50 ? esphome::Color(0x4c, 0xd9, 0x64) : pct > 20 ? esphome::Color(0xff, 0xc2, 0x4a)
+                                                                : esphome::Color(0xff, 0x45, 0x3a);
+}
+
+// The charging face (USB power plugged in): the battery as it is, in its level's colour, 8 columns of 12.5 %
+// filled to the level. From there the charge runs on to the end, one column per step, a white column in front
+// and dim ones behind, then starts again from the level. f(x, y, colour) per dot.
+template<typename F> inline void charging_dots(float pct, int step, F f) {
+  const esphome::Color col = battery_color(pct), dim(col.r * 0.4f, col.g * 0.4f, col.b * 0.4f);
+  for (int x = 4; x <= 13; x++) f(x, 2, col), f(x, 7, col);
+  for (int y = 3; y <= 6; y++) f(4, y, col), f(13, y, col);
+  f(14, 4, col), f(14, 5, col);  // the nub
+  int lit = std::clamp((int) ceilf(pct / 12.5f), 1, 8), run = step % (8 - lit + 1);
+  for (int x = 0; x < lit + run; x++) {
+    esphome::Color c = x < lit ? col : x == lit + run - 1 ? esphome::Color(255, 255, 255) : dim;
+    for (int y = 3; y <= 6; y++) f(5 + x, y, c);
+  }
+}
+
 // Battery peek, for a few seconds after the screen wakes: a 5x3 dot battery (each column 20 %) in the rows above
 // the face, top-right, with a nub dot. The columns light up one by one to the level, then it fades. Charging: the
 // next column pulses. Under 15 % on battery: the lit column blinks red. t = ms since wake.
@@ -383,9 +405,7 @@ inline void draw_battery(MatrixGrid &g, uint32_t t, float pct, bool charging) {
   auto fade = [&](esphome::Color c, float k = 1.0f) {
     return esphome::Color(c.r * a * k, c.g * a * k, c.b * a * k);
   };
-  const esphome::Color col = charging || pct > 50 ? esphome::Color(0x4c, 0xd9, 0x64)
-                           : pct > 20             ? esphome::Color(0xff, 0xc2, 0x4a)
-                                                  : esphome::Color(0xff, 0x45, 0x3a);
+  const esphome::Color col = battery_color(charging ? 100 : pct);
   const esphome::Color off(0x2c, 0x30, 0x3a);
   const int X = 13, Y = -3;  // columns 13-17 plus the nub at 18: clear of the ~56 px screen corner
   int lit = std::clamp((int) ceilf(pct / 20.0f), 1, 5);
@@ -478,10 +498,11 @@ inline void draw_offline(Recorder &rec, int rot, uint32_t t) {
 // wave the height of a dot over ui::BAR_W dot cells, each cell one half-wave (down, then up, ...), lit to the
 // level on a dim track; brightness (yellow) as a bar of dots on the same kind of track; battery (green/yellow/red, pulsing past the fill while charging)
 // as a solid bar over the same row; a separator line (left out while `readout`, the value printed there), the
-// Claude mode icon (a little orange Clawd, dim while off) and the actions page's (three grey dots), and the handle
+// Claude mode icon (a little orange Clawd, dim while off), the mic mute's (a mic, red while muted, dim while not)
+// and the actions page's (three grey dots), and the handle
 // line (swipe up to close). Layout rows in ui::.
 inline void draw_drawer(MatrixGrid &g, Recorder &rec, int rot, float vol, float bri, float bat, bool charging,
-                        bool claude, bool readout, uint32_t t) {
+                        bool claude, bool muted, bool readout, uint32_t t) {
   const esphome::Color track(0x2c, 0x30, 0x3a);
   int top = ui::top_row(rot);
   auto bar = [&](int row, float val, esphome::Color c, int pulse_at = -1) {
@@ -509,9 +530,7 @@ inline void draw_drawer(MatrixGrid &g, Recorder &rec, int rot, float vol, float 
   // Battery: a solid rounded bar over the dot row (not dots), filled to the level; while charging the next
   // dot's width past the fill pulses.
   if (!std::isnan(bat)) {
-    const esphome::Color col = charging || bat > 50 ? esphome::Color(0x4c, 0xd9, 0x64)
-                             : bat > 20             ? esphome::Color(0xff, 0xc2, 0x4a)
-                                                    : esphome::Color(0xff, 0x45, 0x3a);
+    const esphome::Color col = battery_color(charging ? 100 : bat);
     static ui::View v(rec);
     v.set_rotation(rot);
     const int cell = ui::cell(rot), R = cell * MatrixGrid::DOT_R / MatrixGrid::CELL;
@@ -539,13 +558,17 @@ inline void draw_drawer(MatrixGrid &g, Recorder &rec, int rot, float vol, float 
       v.rect(ui::grid_ox(rot) + ui::BAR_X * cell, ui::grid_oy(rot) + (top + ui::SEP_ROW) * cell + cell / 2, ui::BAR_W * cell, 2,
              esphome::Color(0x12, 0x14, 0x1a));
     // A little Clawd (5x3: head, two eyes, two legs) and three dots.
-    static const uint8_t CLAWD[3] = {0b01110, 0b10101, 0b01010}, DOTS[3] = {0b000, 0b111, 0b000};
+    // The mic: its head on a stem.
+    static const uint8_t CLAWD[3] = {0b01110, 0b10101, 0b01010}, MIC[3] = {0b111, 0b111, 0b010}, DOTS[3] = {0b000, 0b111, 0b000};
     const esphome::Color orange = claude ? esphome::Color(0xff, 0x5c, 0x2b) : track, grey(0x80, 0x86, 0x92);
+    const esphome::Color mic = muted ? esphome::Color(0xff, 0x45, 0x3a) : track;
     for (int y = 0; y < 3; y++) {
       for (int x = 0; x < 5; x++)
         if (CLAWD[y] >> (4 - x) & 1) g.dot_at(ui::ICON_X[0] + x, top + ui::ICON_ROW - 1 + y, orange);
-      for (int x = 0; x < 3; x++)
-        if (DOTS[y] >> (2 - x) & 1) g.dot_at(ui::ICON_X[1] + x, top + ui::ICON_ROW - 1 + y, grey);
+      for (int x = 0; x < 3; x++) {
+        if (MIC[y] >> (2 - x) & 1) g.dot_at(ui::ICON_X[1] + x, top + ui::ICON_ROW - 1 + y, mic);
+        if (DOTS[y] >> (2 - x) & 1) g.dot_at(ui::ICON_X[2] + x, top + ui::ICON_ROW - 1 + y, grey);
+      }
     }
   }
   draw_handle(rec, rot, top + ui::HANDLE_ROW);
@@ -1645,8 +1668,18 @@ inline void drag(int dy_up) {
 
 // Switches to toy i (wraps around the shown ones). Water and sand start fresh, the marble restarts its maze; dice
 // and life keep what they had.
+// The last toys opened, newest first: the gallery's section at the top (draw_gallery). Not kept over a restart.
+constexpr int N_RECENT = 3;
+inline int recent[N_RECENT], n_recent = 0;
+inline void note_recent(int i) {
+  int at = std::find(recent, recent + n_recent, i) - recent;  // where it was, or one past the end
+  if (at == n_recent && n_recent < N_RECENT) n_recent++;
+  for (int k = std::min(at, N_RECENT - 1); k > 0; k--) recent[k] = recent[k - 1];
+  recent[0] = i;
+}
 inline void open(int i) {
   active = (i % N_SHOWN + N_SHOWN) % N_SHOWN;
+  note_recent(active);
   if (active == WATER) water::reset();
   if (active == SAND) sand::reset();
   if (active == MARBLE) marble::reset();
@@ -1664,8 +1697,31 @@ inline void open(int i) {
 // the finger's travel, clamped to max_scroll; it stops where the finger lifts), clipped below the handle row.
 // Each icon is a 3x3 animation, icon(i, x, y, t): the dot's colour at second t, EMPTY for none. Patterns are 3 rows
 // of 3 bits, top row first.
-inline int scroll = 0, scroll_from = 0, drag_y0 = 0;  // px; scroll_from and drag_y0: where the drag started
+// With toys in `recent`, the list starts with them: a rounded dark container (the handles' colour) over the list's
+// first REC_BOX rows, their icons in the tiles' columns, and the tiles start REC_ROWS rows lower. A tap opens one;
+// dragging the container left or right moves it with the finger (rec_dx, fading), and a swipe clears the list.
+// While the list moves and NAMES_SHOW_MS after (names_ms: millis() of the last move), each tile's name shows
+// under its icon, fading in over NAMES_IN_MS (names_from: when they came up) and out over NAMES_OUT_MS.
+// Inertia: a drag keeps its speed (scroll_v, px/s, smoothed over the touch updates) when the finger lifts, and
+// step() lets the list coast on, slowing down (COAST_TAU), until it is slow or at an end.
+inline int scroll = 0, scroll_from = 0, drag_y0 = 0, drag_x0 = 0;  // px; scroll_from, drag_x0/y0: where the drag started
 inline bool dragging = false, handle_held = false;    // a finger is down; it started on the handle row
+constexpr int REC_BOX = 5, REC_ROWS = REC_BOX + 1;     // in dot rows: the container, and it with the gap under it
+constexpr uint32_t NAMES_SHOW_MS = 700, NAMES_IN_MS = 250, NAMES_OUT_MS = 350;  // tuning knobs: the names stay / fade
+constexpr float COAST_TAU = 0.2f, COAST_MAX = 1500;    // tuning knobs: s for the coast to lose 63 % of its speed; px/s cap
+inline float scroll_v = 0;                             // px/s the list moves at (dragged, or coasting)
+inline uint32_t drag_ms = 0, names_from = 0;           // millis() of the last drag update
+inline bool rec_held = false;                          // the finger came down on the recent toys
+inline int rec_dx = 0;                                 // px: how far it has dragged them sideways
+inline uint32_t names_ms = 0;
+inline void names_touch(uint32_t ms) {  // the list moved: the names show, from now if they weren't
+  if (!names_ms || ms - names_ms >= NAMES_SHOW_MS) names_from = ms;
+  names_ms = ms;
+}
+inline float names_alpha(uint32_t ms) {  // 0 hidden .. 1 shown
+  if (!names_ms || ms - names_ms >= NAMES_SHOW_MS) return 0;
+  return std::min({1.0f, (ms - names_from) / (float) NAMES_IN_MS, (names_ms + NAMES_SHOW_MS - ms) / (float) NAMES_OUT_MS});
+}
 constexpr int TILE_ROWS = (N_SHOWN + 2) / 3, FACE_TILE = 100;  // tile_at: FACE_TILE + j is the j-th face
 constexpr int FACE_W = 8, FACE_X[2] = {1, 11};                    // in dots: tiles 8 wide, a 2-dot gap between
 constexpr float FACE_ROW0 = 1, FACE_PITCH = 6, FACE_H = FACE_W / 2.0f;  // in dot rows
@@ -1687,9 +1743,32 @@ inline void set_claude(bool claude) {
     if (claude ? !has_twin : !twin) shown[n_shown++] = j;
   }
 }
+inline int list_row0() { return !faces_only && n_recent ? REC_ROWS : 0; }  // the dot row the tiles start on
+inline void clear_recent() { n_recent = 0; scroll = 0; scroll_v = 0; }
+inline int max_scroll(int rot);
+// The finger dragged the list to scroll position to (clamped) at millis() ms.
+inline void drag_scroll(int rot, int to, uint32_t ms) {
+  to = std::clamp(to, 0, max_scroll(rot));
+  if (ms > drag_ms && ms - drag_ms < 200)
+    scroll_v = std::clamp(0.5f * scroll_v + 0.5f * (to - scroll) * 1000.0f / (ms - drag_ms), -COAST_MAX, COAST_MAX);
+  drag_ms = ms;
+  scroll = to;
+}
+// The finger is up: the list coasts on for dt s.
+inline void coast(int rot, float dt) {
+  static float carry = 0;  // the part of a px not moved yet
+  if (!scroll_v) { carry = 0; return; }
+  float move = scroll_v * dt + carry;
+  int to = std::clamp(scroll + (int) move, 0, max_scroll(rot));
+  carry = move - (int) move;
+  scroll_v *= expf(-dt / COAST_TAU);
+  if (fabsf(scroll_v) < 30 || to == 0 || to == max_scroll(rot)) scroll_v = 0;
+  scroll = to;
+  names_touch(now);
+}
 inline int max_scroll(int rot) {
   int rows = (n_shown + 1) / 2;
-  float end = faces_only ? FACE_ROW0 + (rows - 1) * FACE_PITCH + FACE_H : 5 * TILE_ROWS - 1;  // the last row's bottom
+  float end = faces_only ? FACE_ROW0 + (rows - 1) * FACE_PITCH + FACE_H : list_row0() + 5 * TILE_ROWS - 1;  // the last row's bottom
   int bottom = ui::grid_oy(rot) + (int) ((end + 0.5f) * ui::cell(rot));
   return std::max(0, bottom - ui::view_h(rot));
 }
@@ -1841,7 +1920,8 @@ inline Color icon(int i, int x, int y, float t) {
 }
 inline int tile_x(int i) { return 1 + 7 * (i % 3); }
 inline int tile_y(int i) { return 1 + 5 * (i / 3); }
-inline void draw_gallery(Recorder &rec, int rot, float t, uint32_t frame_ms, bool claude) {
+inline void draw_gallery(Recorder &rec, int rot, float t, uint32_t frame_ms, bool claude,
+                         esphome::font::Font *font = nullptr) {
   static ui::View v(rec);
   v.set_rotation(rot);
   static bool listed = false;
@@ -1851,10 +1931,36 @@ inline void draw_gallery(Recorder &rec, int rot, float t, uint32_t frame_ms, boo
   auto dot = [&](int ux, int uy, int r, Color c) {
     if ((c.r | c.g | c.b) && uy - r >= clip && uy + r < h) v.circle(ux, uy, r, c);
   };
-  for (int i = 0; i < N_SHOWN && !faces_only; i++)
+  const int row0 = list_row0();
+  if (row0) {
+    // The recent toys' container: columns 0-19, rows 0 to REC_BOX - 1, corners a dot cell round (square where the
+    // list's top or the screen's bottom cuts them), moved by rec_dx and fading as it goes.
+    const float k = std::max(0.0f, 1 - abs(rec_dx) / (ui::view_w(rot) / 2.0f));
+    const Color box = scale(Color(0x12, 0x14, 0x1a), k);
+    const int x0 = ox + rec_dx, x1 = x0 + 20 * cell - 1, y0 = oy, y1 = oy + REC_BOX * cell - 1, rad = cell;
+    auto band = [&](int xa, int xb, int ya, int yb) {
+      ya = std::max(ya, clip), yb = std::min(yb, h - 1);
+      if (ya <= yb) v.rect(xa, ya, xb - xa + 1, yb - ya + 1, box);
+    };
+    band(x0 + rad, x1 - rad, y0, y0 + rad - 1);
+    band(x0, x1, y0 + rad, y1 - rad);
+    band(x0 + rad, x1 - rad, y1 - rad + 1, y1);
+    for (int cy : {y0 + rad, y1 - rad})
+      for (int cx : {x0 + rad, x1 - rad}) dot(cx, cy, rad, box);
+    for (int j = 0; j < n_recent; j++)
+      for (int y = 0; y < 3; y++)
+        for (int x = 0; x < 3; x++)
+          dot(x0 + (tile_x(j) + x) * cell + cell / 2, oy + (1 + y) * cell + cell / 2, R, scale(icon(recent[j], x, y, t), k));
+  }
+  const float na = font ? names_alpha(now) : 0;
+  for (int i = 0; i < N_SHOWN && !faces_only; i++) {
     for (int y = 0; y < 3; y++)
       for (int x = 0; x < 3; x++)
-        dot(ox + (tile_x(i) + x) * cell + cell / 2, oy + (tile_y(i) + y) * cell + cell / 2, R, icon(i, x, y, t));
+        dot(ox + (tile_x(i) + x) * cell + cell / 2, oy + (row0 + tile_y(i) + y) * cell + cell / 2, R, icon(i, x, y, t));
+    int ny = oy + (row0 + tile_y(i) + 4) * cell;  // the middle of the two rows under the icon
+    if (na > 0 && ny - 12 >= clip && ny + 12 < h)
+      v.print(ox + (tile_x(i) + 1) * cell + cell / 2, ny, font, scale(Color(0xa0, 0xa8, 0xb8), na), esphome::display::TextAlign::CENTER, NAMES[i]);
+  }
   // Scroll bar: a grey pill, BAR_R*2 px wide with round ends, along the right edge, clear of the round corners, as
   // long as the screen's share of the content.
   if (max_scroll(rot) > 0) {
@@ -1883,16 +1989,27 @@ inline int tile_at(int rot, int ux, int uy) {
   int cell = ui::cell(rot), col = (ux - ui::grid_ox(rot)) / cell, k = col / 7;
   float row = (uy + scroll - ui::grid_oy(rot)) / (float) cell;
   if (col < 0 || col >= 21 || row < 0) return -1;
-  if (!faces_only) { int i = (int) (row / 5) * 3 + k; return i < N_SHOWN ? i : -1; }
+  if (!faces_only) {
+    if (list_row0() && row < REC_BOX) return k < n_recent ? recent[k] : -1;
+    if ((row -= list_row0()) < 0) return -1;
+    int i = (int) (row / 5) * 3 + k;
+    return i < N_SHOWN ? i : -1;
+  }
   float fr = (row - FACE_ROW0) / FACE_PITCH;
   int fy = (int) floorf(fr);
   if (fr < 0 || fr - fy > FACE_H / FACE_PITCH + 0.15f) return -1;  // the gap under a thumbnail (a bit of it counts)
   int j = fy * 2 + (col >= 10);
   return j < n_shown ? FACE_TILE + shown[j] : -1;
 }
+// Whether upright y is on the recent toys' container, with the scroll.
+inline bool on_recent(int rot, int uy) {
+  int y = uy + scroll - ui::grid_oy(rot);
+  return list_row0() && y >= 0 && y < REC_BOX * ui::cell(rot);
+}
 inline void step(float dt) {
   float real = dt;           // the countdowns keep real time, also over a stall or a voice request in between
   dt = std::min(dt, 0.1f);  // a stall (or the first frame after a while) doesn't fast-forward
+  if (active < 0 && !dragging) coast(rot, dt);
   caption.clear();
   switch (active) {
     case WATER: water::step(dt); break;

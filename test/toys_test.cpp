@@ -75,6 +75,34 @@ int main() {
   // Flashlight: brightest at the bottom middle (the LED), dark in the top corners.
   open(FLASHLIGHT); step(0.04f);
   assert(flashlight::color(COLS / 2, ROWS - 1).r > 150 && flashlight::color(0, 0).r < 30);
+  // The recent toys: the last three opened, newest first, each once. With them the tiles start REC_ROWS lower, a
+  // tap on the container opens the one in that column, and clearing them puts the tiles back.
+  assert(n_recent == 3 && recent[0] == FLASHLIGHT && recent[1] == 0 && recent[2] == N_SHOWN - 1);
+  open(0); assert(n_recent == 3 && recent[0] == 0 && recent[1] == FLASHLIGHT && recent[2] == N_SHOWN - 1);
+  { int c = ui::cell(0), x = ui::grid_ox(0) + (tile_x(1) + 1) * c, y = ui::grid_oy(0) + 2 * c, plain;
+    assert(tile_at(0, x, y) == FLASHLIGHT && on_recent(0, y) && !on_recent(0, y + REC_ROWS * c));
+    assert(tile_at(0, x, y + REC_ROWS * c) == 1 && tile_at(0, x, y + 3 * c) == -1);  // a tile; the row under the container
+    int with = max_scroll(0);
+    clear_recent(); plain = max_scroll(0);
+    assert(n_recent == 0 && !on_recent(0, y) && tile_at(0, x, y) == 1 && with == plain + REC_ROWS * c); }
+  // Inertia: a drag of 300 px/s coasts on after the finger lifts, slows to a stop within 2 s short of 150 px, and
+  // the names fade: hidden, in, shown, out, hidden. A finger that rested first leaves no speed.
+  { active = -1; dragging = false; scroll = 0; scroll_v = 0; drag_ms = 0; names_ms = 0;
+    for (int i = 0; i <= 4; i++) drag_scroll(0, i * 15, 1000 + i * 50);
+    assert(scroll == 60 && scroll_v > 200 && scroll_v <= 300);
+    now = 1200; assert(names_alpha(now) == 0);
+    int at = scroll;
+    for (int i = 0; i < 50 && scroll_v; i++) { now += 40; step(0.04f); assert(scroll >= at); at = scroll; }
+    assert(scroll_v == 0 && scroll > 80 && scroll < 150);
+    uint32_t end = names_ms;
+    assert(names_alpha(end) == 1 && names_alpha(end + NAMES_SHOW_MS - NAMES_OUT_MS / 2) < 0.6f && names_alpha(end + NAMES_SHOW_MS) == 0);
+    names_touch(end + 5000); assert(names_alpha(end + 5000) == 0 && names_alpha(end + 5000 + NAMES_IN_MS) == 1);
+    drag_scroll(0, 0, 9000); drag_scroll(0, 0, 9050); assert(scroll_v < 300);
+    scroll = 0; scroll_v = 0; names_ms = 0; }
+  // The drawer's icons: Clawd, the mic and the dots, each found by a tap on its middle dot.
+  for (int k = 0; k < 3; k++)
+    assert(ui::icon_at(0, ui::grid_ox(0) + (ui::ICON_X[k] + (k ? 1 : 2)) * ui::cell(0) + 5,
+                       ui::grid_oy(0) + (ui::top_row(0) + ui::ICON_ROW) * ui::cell(0) + 5) == (k == 0 ? 1 : k == 1 ? 3 : 2));
   // Gallery: rows of three tiles; a tap on each icon's middle dot finds it, outside the grid none.
   for (int i = 0; i < N_SHOWN; i++)
     assert(tile_at(0, ui::grid_ox(0) + (tile_x(i) + 1) * ui::cell(0), ui::grid_oy(0) + (tile_y(i) + 1) * ui::cell(0)) == i);
@@ -121,6 +149,17 @@ int main() {
       shapes.insert(m); }
     assert(shapes.size() >= 3); }
   { int faces = 0; for (float t = 0; t < 3.6f; t += 0.6f) faces += icon(3, 1, 1, t).r > 200; assert(faces == 3); }
+  // The charging face starts from the battery as it is: 10 % is one red column, 60 % five green ones, and only
+  // later steps add the white column running on from there. Full: nothing runs.
+  { auto cols = [](float pct, int step, int &white) { std::set<int> lit; white = 0; esphome::Color col = battery_color(pct);
+      charging_dots(pct, step, [&](int x, int y, esphome::Color c) { if (x < 5 || x > 12 || y != 3) return;
+        if (c.r == 255 && c.g == 255 && c.b == 255) white++; else if (c.r == col.r && c.g == col.g) lit.insert(x); });
+      return (int) lit.size(); };
+    int w;
+    assert(cols(10, 0, w) == 1 && w == 0 && battery_color(10).g < 0x80);
+    assert(cols(60, 0, w) == 5 && w == 0 && battery_color(60).r < 0x80);
+    assert(cols(60, 2, w) == 5 && w == 1);
+    for (int s = 0; s < 20; s++) assert(cols(100, s, w) == 8 && w == 0); }
   // The drifting clock stays inside the lattice at both orientations, and the time's digits count up as
   // draw_time's did (two 3x5 digits of "12", two of "34", the colon).
   { Panel p; Recorder rec(p); MatrixGrid g(rec);

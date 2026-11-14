@@ -1,0 +1,24 @@
+# xcodegen generate  (FakeHA.xcodeproj is generated, not committed)
+name: FakeHA
+options:
+  bundleIdPrefix: com.marcinbauer
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  SWIFT_VERSION: "5.0"
+  DEVELOPMENT_TEAM: 8L3495343T
+  CODE_SIGN_STYLE: Automatic
+targets:
+  FakeHA:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Fake HA
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSLocalNetworkUsageDescription: Talks to the Nabu Mini on your hotspot and serves it the spoken replies.
