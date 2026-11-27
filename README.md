@@ -52,7 +52,7 @@ A small Home Assistant voice satellite on the **Waveshare ESP32-S3-Touch-AMOLED-
 
 ## 3D printed parts
 
-All files are in the `print/` folder. Print both parts from the same version — mixing versions may cause fit issues.
+Both parts are in the `print/` folder.
 
 | Preview | File | Description | Supports | Notes |
 | --- | --- | --- | --- | --- |
