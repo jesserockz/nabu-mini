@@ -39,6 +39,7 @@ A small Home Assistant voice satellite on the **Waveshare ESP32-S3-Touch-AMOLED-
 | Li-ion battery *(optional)* | Plugs into the board's battery connector |
 | 1× WS2812B LED *(optional)* | On GPIO17, powered from battery + (VBAT); see [Board notes](#board-notes) |
 | 3× SK6812 RGBW LEDs *(optional)* | Chained on GPIO39, same power; the `Extra LEDs` light |
+| 3D printer or a way to print the parts | For the casita-shaped case; see [3D printed parts](#3d-printed-parts) |
 
 ### Software
 
@@ -46,6 +47,19 @@ A small Home Assistant voice satellite on the **Waveshare ESP32-S3-Touch-AMOLED-
 |---|---|
 | [Home Assistant](https://www.home-assistant.io/) | Required for voice; the device connects via the ESPHome API |
 | [ESPHome](https://esphome.io/) 2026.4.0 or newer | For compiling and flashing the firmware |
+
+---
+
+## 3D printed parts
+
+All files are in the `print/` folder. Print both parts from the same version — mixing versions may cause fit issues.
+
+| Preview | File | Description | Supports | Notes |
+| --- | --- | --- | --- | --- |
+| ![top](images/parts/top.png) | `top.3mf` | Casita-shaped shell around the board and screen, with the USB-C opening and two button flaps | — | |
+| ![bottom](images/parts/bottom.png) | `bottom.3mf` | Back plate | — | |
+
+The previews are rendered from the 3MF files: `/Applications/Blender.app/Contents/MacOS/Blender -b -P print/render_previews.py`.
 
 ---
 
@@ -58,6 +72,7 @@ A small Home Assistant voice satellite on the **Waveshare ESP32-S3-Touch-AMOLED-
 | `intent_faces.h` | `intent_face_for(text)`: the command icon to show for the words heard (see Faces, Command icons); `test/intent_faces_test.cpp` checks it |
 | `led_faces.h` | Face bitmaps on the 20×10 grid. Started as `voice-pe-casita-face`'s 16×8 faces moved to x+2, y+1, so there is a border to draw into; don't copy that file over this one |
 | `sprite-editor.html` | Face editor for the 20×10 grid, forked from `voice-pe-casita-face`. Open it in a browser; **Copy led_faces.h Code** gives the arrays to paste, **Import led_faces.h** loads the existing faces |
+| `print/` | The case as 3MF files, and `render_previews.py`, which renders their previews into `images/parts/` |
 | `secrets.yaml` | `wifi_ssid`, `wifi_password`, `api_encryption_key` (git-ignored) |
 
 ## Flash the firmware
