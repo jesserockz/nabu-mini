@@ -1,0 +1,1822 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Nabu Mini</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!--
+  Nabu Mini in 3D: the case from print/*.3mf, its screen playing the faces from led_faces.h (both fetched as they are).
+  Locally: python3 -m http.server 8765, then http://localhost:8765/demo.html (fetch doesn't work from file://).
+  The published copy has its own snapshot of led_faces.h and of each 3MF's 3D/3dmodel.model (artifacts don't serve
+  zips), so republish it after changing either.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap">
+<style>
+  /* One dark stage: the device on a near-black studio floor; title top-left, controls along the bottom edge. */
+  :root {
+    --bg: #0d0e12;
+    --panel: rgba(24, 26, 33, 0.78);
+    --line: rgba(233, 234, 238, 0.12);
+    --fg: #e9eaee;
+    --muted: #8b8f9c;
+    --dot: #18bcf2;   /* the face's blue in led_faces.h */
+    --rec: #ff2200;   /* and its red */
+    --display: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
+    color-scheme: dark;
+  }
+  [hidden] { display: none !important; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--display); overflow-x: hidden; }
+  .hero { position: relative; height: 100vh; height: 100svh; overflow: hidden; }
+  #stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; touch-action: pan-y; outline: none; }
+  .hud {
+    position: absolute; inset: 0; pointer-events: none;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
+    padding-block: calc(env(safe-area-inset-top, 0px) + 16px) calc(env(safe-area-inset-bottom, 0px) + 16px);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  h1 { margin: 0; font-size: 1.35rem; font-weight: 600; letter-spacing: 0.01em; }
+  .face { margin: 0; display: flex; align-items: center; gap: 8px; font: 0.78rem/1.4 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .swatch { width: 9px; height: 9px; border-radius: 50%; background: var(--dot); box-shadow: 0 0 8px var(--dot); flex: none; }
+  .note { margin: auto; max-width: 34rem; text-align: center; font: 0.9rem/1.5 var(--mono); color: var(--muted); pointer-events: auto; }
+  .note code { color: var(--fg); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; pointer-events: auto; }
+  button, select {
+    font: 500 0.9rem/1 var(--display); color: var(--fg); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-height: 40px;
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); cursor: pointer;
+  }
+  button:hover, select:hover { border-color: rgba(233, 234, 238, 0.3); }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--dot); outline-offset: 2px; }
+  button[aria-pressed="true"] { border-color: var(--dot); }
+  button:disabled { cursor: default; opacity: 0.6; }
+  #rec.on { border-color: var(--rec); }
+  #rec.on::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--rec); vertical-align: 1px; }
+  label.pick { display: flex; align-items: center; gap: 8px; font: 0.78rem var(--mono); color: var(--muted); }
+  select { max-width: 11rem; }
+  .hint { font: 0.75rem var(--mono); color: var(--muted); margin-left: auto; }
+  @media (max-width: 560px) {
+    .hint, #tour, #ui, #labels, label.pick, #rec, .cta .kicker { display: none; }  /* phones: the call and the main three */
+  }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  #info { display: grid; gap: 6px; }
+  .hdr-btns { margin-left: auto; }
+  .hdr-btns { display: flex; gap: 8px; pointer-events: auto; }
+
+  /* After the intro: the call to start building, above the controls */
+  .cta { pointer-events: auto; margin-top: auto; display: grid; justify-items: center; gap: 12px; text-align: center; padding-bottom: 8px; }
+  .cta .kicker { margin: 0; font: 0.72rem var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .cta h2 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.4rem); font-weight: 600; text-wrap: balance; }
+  .cta p { margin: 0; color: var(--muted); max-width: 32rem; }
+  .cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
+  a.go, a.ghost { font: 600 1rem/1 var(--display); text-decoration: none; border-radius: 10px; padding: 14px 22px; }
+  a.go { color: #04121a; background: var(--dot); box-shadow: 0 0 24px rgba(24, 188, 242, 0.35); }
+  a.go:hover { filter: brightness(1.1); }
+  a.ghost { color: var(--fg); border: 1px solid var(--line); background: var(--panel); }
+  a.go:focus-visible, a.ghost:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
+  .scroll { font: 0.75rem var(--mono); color: var(--muted); animation: nudge 1.8s ease-in-out infinite; }
+  @keyframes nudge { 50% { transform: translateY(4px); } }
+  @media (prefers-reduced-motion: reduce) { .scroll { animation: none; } }
+  /* The build guide: chapters as bands, a sticky chapter bar with the steps' progress, panels, step cards */
+  .guide { --band: #111217; --card: #17181e; --hair: rgba(233, 234, 238, 0.1); --ok: #4cd07d; --warn: #ffb35c; --warn-soft: #2b1d0c; --soft: rgba(24, 188, 242, 0.12); line-height: 1.55; }
+  .wrap { max-width: 980px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .wrap.narrow { max-width: 720px; }
+  .gnav { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: rgba(13, 14, 18, 0.82); backdrop-filter: saturate(160%) blur(18px); -webkit-backdrop-filter: saturate(160%) blur(18px); border-bottom: 1px solid var(--hair); }
+  .gnav-in { max-width: 980px; margin: 0 auto; display: flex; align-items: center; gap: 4px; height: 50px; overflow-x: auto; scrollbar-width: none; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .gnav-in::-webkit-scrollbar { display: none; }
+  .gnav a { font-size: 13px; color: var(--muted); padding: 6px 10px; border-radius: 999px; white-space: nowrap; text-decoration: none; }
+  .gnav a:hover, .gnav a.on { color: var(--fg); background: var(--card); }
+  .gcount { margin-left: auto; font: 12px var(--mono); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; padding-left: 12px; }
+  .meter { height: 2px; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--dot); transition: width 0.4s; }
+  .band { padding-block: 88px; scroll-margin-top: 50px; }
+  .band.alt { background: var(--band); }
+  .sec-head { margin-bottom: 40px; }
+  .eyebrow { display: block; margin-bottom: 10px; font: 600 12px var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--dot); }
+  .sec-head h2 { margin: 0; font-size: clamp(30px, 5vw, 46px); font-weight: 600; line-height: 1.08; text-wrap: balance; }
+  .sec-head p { margin: 14px 0 0; font-size: 18px; color: var(--muted); max-width: 640px; }
+  .guide code.i, .guide td code { font: 0.86em var(--mono); color: var(--fg); background: rgba(233, 234, 238, 0.07); padding: 1px 6px; border-radius: 5px; }
+  .guide a { color: var(--dot); }
+  .kit { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 720px) { .kit { grid-template-columns: 1fr; } }
+  .panel { background: var(--card); border-radius: 18px; padding: 22px; min-width: 0; }
+  .alt .panel { background: var(--bg); }
+  .panel h3 { margin: 0 0 12px; font-size: 19px; font-weight: 600; }
+  .panel h3.later { margin-top: 22px; }
+  .list { list-style: none; margin: 0; padding: 0; }
+  .list li { display: grid; grid-template-columns: 1fr auto; gap: 12px; padding: 11px 0; border-top: 1px solid var(--hair); font-size: 15px; }
+  .list li:first-child { border-top: 0; }
+  .list li > span { color: var(--muted); font: 14px var(--mono); font-variant-numeric: tabular-nums; }
+  .list small { display: block; color: var(--muted); font-size: 13px; }
+  .specs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px; }
+  .specs div { background: var(--bg); border-radius: 12px; padding: 10px 16px; font-size: 14px; }
+  .specs b { display: block; font-size: 11px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; }
+  .prints { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+  .print { background: var(--bg); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+  .print figure { margin: 0 0 8px; background: #22222a; border-radius: 12px; overflow: hidden; }
+  .print img { display: block; width: 100%; height: auto; }
+  .print b { font: 600 15px var(--mono); }
+  .print p { margin: 0; font-size: 14px; color: var(--muted); }
+  .chip { align-self: flex-start; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--soft); color: var(--dot); }
+  .diagram { background: var(--card); border-radius: 20px; padding: 20px; overflow-x: auto; }
+  .diagram svg { display: block; min-width: 600px; width: 100%; height: auto; font-family: var(--display); }
+  .legend { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+  .legend i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+  .rules { display: grid; gap: 10px; margin-top: 16px; }
+  .rule { display: grid; grid-template-columns: 26px 1fr; gap: 12px; background: var(--card); border-radius: 14px; padding: 14px 16px; font-size: 15px; color: #c9ccd4; }
+  .rule b { font: 700 15px var(--mono); color: var(--dot); }
+  .rule.warn b { color: var(--warn); }
+  .rule strong { color: var(--fg); }
+  .phase { margin: 44px 0 14px; font: 600 12px var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+  .phase:first-of-type { margin-top: 0; }
+  .steps { display: grid; gap: 14px; }
+  .step { background: var(--bg); border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 10px; }
+  .step .num { font: 600 12px var(--mono); color: var(--dot); }
+  .step h3 { margin: 0; font-size: 22px; font-weight: 600; }
+  .step p { margin: 0; font-size: 16px; color: var(--muted); }
+  .step strong { color: var(--fg); font-weight: 600; }
+  .tip { font-size: 14px !important; background: var(--soft); color: var(--fg) !important; border-radius: 10px; padding: 9px 13px; }
+  .tip.warn { background: var(--warn-soft); }
+  .done { margin-top: 4px; display: inline-flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); cursor: pointer; user-select: none; align-self: flex-start; }
+  .done input { appearance: none; -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(233, 234, 238, 0.25); display: grid; place-items: center; cursor: pointer; margin: 0; }
+  .done input:checked { background: var(--ok); border-color: var(--ok); }
+  .done input:checked::after { content: ""; width: 6px; height: 11px; border: solid #04120a; border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px); }
+  .done input:focus-visible { outline: 2px solid var(--dot); outline-offset: 2px; }
+  .done:has(input:checked) { color: var(--ok); }
+  .back { margin: 24px 0 0; font: 0.85rem var(--mono); }
+  .ol { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 16px; }
+  .ol > li { counter-increment: s; display: grid; grid-template-columns: 32px 1fr; gap: 14px; align-items: start; min-width: 0; color: #c9ccd4; }
+  .ol > li::before { content: counter(s); width: 28px; height: 28px; border-radius: 50%; background: var(--soft); color: var(--dot); font: 600 14px var(--display); display: grid; place-items: center; }
+  .ol > li > div { min-width: 0; padding-top: 3px; }
+  .code { position: relative; margin-top: 10px; }
+  .code pre { background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: 14px 16px; margin: 0; overflow-x: auto; font: 13.5px/1.6 var(--mono); color: var(--fg); }
+  .copy { position: absolute; top: 8px; right: 8px; font: 500 12px var(--display); min-height: 0; padding: 4px 10px; border-radius: 8px; }
+  .notice { margin-top: 24px; background: var(--soft); border-radius: 14px; padding: 16px 18px; font-size: 15px; color: #c9ccd4; }
+  .notice p { margin: 0; }
+  .notice strong { color: var(--fg); }
+  .palette { display: flex; flex-wrap: wrap; gap: 18px; margin: 0 0 24px; font-size: 14px; color: var(--muted); }
+  .palette i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; box-shadow: 0 0 10px currentColor; }
+  .faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .face-card { background: #0a0b0e; border-radius: 14px; padding: 14px 10px 10px; text-align: center; }
+  .face-card canvas { width: 100%; height: auto; display: block; }
+  .face-card span { display: block; font: 12px var(--mono); color: var(--muted); margin-top: 8px; }
+  .cards3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 820px) { .cards3 { grid-template-columns: 1fr; } }
+  .cards3 p { margin: 0; font-size: 15px; color: var(--muted); }
+  .cards3 strong { color: var(--fg); }
+  .tbl-title { margin: 48px 0 14px; font-size: 22px; font-weight: 600; }
+  .tbl { overflow-x: auto; background: var(--card); border-radius: 18px; }
+  .alt .tbl { background: var(--bg); }
+  .guide table { border-collapse: collapse; width: 100%; font-size: 15px; min-width: 520px; }
+  .guide th, .guide td { text-align: left; padding: 13px 18px; border-top: 1px solid var(--hair); vertical-align: top; color: #c9ccd4; }
+  .guide tr:first-child th { border-top: 0; }
+  .guide th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+  .guide td:first-child { color: var(--fg); font-weight: 500; }
+  .small { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
+  .gfoot { padding-block: 40px; border-top: 1px solid var(--hair); font-size: 13px; color: var(--muted); }
+  .gfoot .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
+</style>
+
+<section class="hero" id="intro">
+<canvas id="stage" tabindex="0" aria-label="Nabu Mini in 3D. Drag to orbit."></canvas>
+<div class="hud">
+  <header class="top">
+    <div id="info" hidden>
+      <h1>Nabu Mini</h1>
+      <p class="face"><span class="swatch" id="swatch"></span><span id="faceLabel">loading led_faces.h</span></p>
+    </div>
+    <div class="hdr-btns">
+      <button id="skip" type="button" hidden>Skip intro</button>
+    </div>
+  </header>
+  <p class="note" id="note" hidden></p>
+  <div class="cta" id="cta" hidden>
+    <p class="kicker">ESPHome &middot; Home Assistant &middot; 3D printed</p>
+    <h2>Build your own Nabu Mini</h2>
+    <p>Print two parts, flash the firmware, and put it together.</p>
+    <div class="cta-row">
+      <a class="go" href="#build">Start building</a>
+      <a class="ghost" href="#intro" id="replay">Replay intro</a>
+    </div>
+    <span class="scroll" aria-hidden="true">scroll &darr;</span>
+  </div>
+  <footer class="bar" id="bar" hidden>
+    <button id="show" type="button" aria-pressed="false">Showcase</button>
+    <button id="tour" type="button" aria-pressed="true">Play tour</button>
+    <button id="open" type="button" aria-pressed="false">Explode</button>
+    <button id="ui" type="button" aria-pressed="false">UI demo</button>
+    <button id="xray" type="button" aria-pressed="false">X-ray</button>
+    <button id="labels" type="button" aria-pressed="true">Labels</button>
+    <label class="pick" for="face">Face <select id="face"><option value="">Tour faces</option></select></label>
+    <button id="rec" type="button" hidden>Record video</button>
+    <span class="hint">Drag to orbit</span>
+  </footer>
+</div>
+</section>
+
+<main class="guide" id="build">
+  <nav class="gnav" aria-label="Chapters">
+    <div class="gnav-in">
+      <a href="#kit">Parts</a><a href="#print">Print</a><a href="#wiring">Wiring</a><a href="#assemble">Assemble</a><a href="#flash">Flash</a><a href="#faces">Faces</a><a href="#extras">Make it yours</a><a href="#help">Help</a>
+      <span class="gcount" id="stepCount">0 / 7 steps</span>
+    </div>
+    <div class="meter"><i id="meter"></i></div>
+  </nav>
+
+  <section class="band" id="kit">
+    <div class="wrap">
+      <div class="sec-head"><span class="eyebrow">Chapter 1</span><h2>What you need.</h2>
+        <p>One Waveshare board does the work: screen, touch, speaker, mic, IMU and battery charging are all on it. The rest is two printed parts and a handful of small things.</p></div>
+      <div class="kit">
+        <div class="panel"><h3>Electronics</h3>
+          <ul class="list">
+            <li><div>Waveshare ESP32-S3-Touch-AMOLED-1.8 (v2)<small>The v2 board: CO5300 panel, CST816 touch</small></div><span>1</span></li>
+            <li><div>WS2812B single-LED board, 10 mm<small>Optional. Lights the roof in the face's colour</small></div><span>1</span></li>
+            <li><div>Li-ion battery<small>Optional. Plugs into the board's battery connector</small></div><span>1</span></li>
+            <li><div>USB-C cable<small>For the first flash, logs and charging</small></div><span>1</span></li>
+            <li><div>Thin wire<small>Three short pieces for the LED</small></div><span>3</span></li>
+          </ul></div>
+        <div class="panel"><h3>Fixings</h3>
+          <ul class="list">
+            <li><div>Magnets, 6 &times; 3 mm<small>In the case's side walls</small></div><span>4</span></li>
+            <li><div>Magnets, 6 &times; 4 mm<small>In the back plate</small></div><span>4</span></li>
+            <li><div>Alignment pins<small>PLA filament, 1.75 mm, about 11 mm long</small></div><span>7</span></li>
+            <li><div>M2 screws<small>Through the back plate into the module</small></div><span>4</span></li>
+            <li><div>Felt plugs<small>Over the screws, flush with the back</small></div><span>4</span></li>
+          </ul>
+          <h3 class="later">Tools</h3>
+          <ul class="list">
+            <li><div>3D printer, 0.4 mm nozzle</div><span>&mdash;</span></li>
+            <li><div>Soldering iron, for the LED's three wires</div><span>&mdash;</span></li>
+            <li><div>Small screwdriver</div><span>&mdash;</span></li>
+            <li><div>Computer with ESPHome 2026.4.0 or newer</div><span>&mdash;</span></li>
+          </ul></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band alt" id="print">
+    <div class="wrap">
+      <div class="sec-head"><span class="eyebrow">Chapter 2</span><h2>Print the case.</h2>
+        <p>Two parts, both in the <code class="i">print/</code> folder. Start them first: the rest waits on them.</p></div>
+      <div class="specs">
+        <div><b>Material</b>White PLA</div>
+        <div><b>Nozzle</b>0.4 mm</div>
+        <div><b>Supports</b>None</div>
+      </div>
+      <div class="prints">
+        <div class="print"><figure><img loading="lazy" src="images/parts/top.png" alt="The top case" width="805" height="805"></figure><b>top.3mf</b><p>The casita-shaped shell round the board and screen, with the USB-C opening, the two button flaps and the side magnets' holes.</p><span class="chip">No supports</span></div>
+        <div class="print"><figure><img loading="lazy" src="images/parts/bottom.png" alt="The back plate" width="805" height="805"></figure><b>bottom.3mf</b><p>The back plate, with the magnet pockets, the pin holes and the screw holes.</p><span class="chip">No supports</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="wiring">
+    <div class="wrap">
+      <div class="sec-head"><span class="eyebrow">Chapter 3</span><h2>How the LED is wired.</h2>
+        <p>Only the optional roof LED needs wiring; everything else is on the board. Three wires: data, power, ground.</p></div>
+      <div class="diagram">
+        <svg viewBox="0 0 760 260" role="img" aria-label="Wiring: the board's GPIO17 goes to the LED's DIN, battery plus (VBAT) to its 5 V pad, and ground to ground.">
+          <rect x="20" y="30" width="250" height="200" rx="18" fill="#101116" stroke="#2c2f38" stroke-width="2"/>
+          <text x="40" y="62" font-size="16" font-weight="700" fill="#e9eaee">Waveshare board</text>
+          <text x="40" y="82" font-size="12" fill="#8b8f9c">ESP32-S3-Touch-AMOLED-1.8</text>
+          <circle cx="250" cy="120" r="7" fill="#18bcf2"/><text x="236" y="124" font-size="13" text-anchor="end" fill="#e9eaee">GPIO17</text>
+          <circle cx="250" cy="160" r="7" fill="#ff5a4f"/><text x="236" y="164" font-size="13" text-anchor="end" fill="#e9eaee">VBAT (battery +)</text>
+          <circle cx="250" cy="200" r="7" fill="#e9eaee"/><text x="236" y="204" font-size="13" text-anchor="end" fill="#e9eaee">GND</text>
+          <path d="M257 120 H520" stroke="#18bcf2" stroke-width="3"/>
+          <path d="M257 160 H520" stroke="#ff5a4f" stroke-width="3"/>
+          <path d="M257 200 H520" stroke="#e9eaee" stroke-width="3"/>
+          <circle cx="600" cy="160" r="80" fill="#0a0b0e" stroke="#2c2f38" stroke-width="2"/>
+          <rect x="580" y="140" width="40" height="40" rx="4" fill="#f4f4f0"/><circle cx="600" cy="160" r="11" fill="#18bcf2"/>
+          <text x="600" y="268" font-size="0" fill="#000">.</text>
+          <text x="532" y="116" font-size="12" fill="#8b8f9c">DIN</text><text x="532" y="156" font-size="12" fill="#8b8f9c">5V</text><text x="532" y="196" font-size="12" fill="#8b8f9c">GND</text>
+          <text x="600" y="64" font-size="14" font-weight="700" text-anchor="middle" fill="#e9eaee">WS2812B board, 10 mm</text>
+        </svg>
+        <div class="legend"><span><i style="background:#18bcf2"></i>Data</span><span><i style="background:#ff5a4f"></i>Battery +</span><span><i style="background:#e9eaee"></i>Ground</span></div>
+      </div>
+      <div class="rules">
+        <div class="rule warn"><b>!</b><div><strong>Power it from VBAT, not VBUS.</strong> VBUS is only live while USB is plugged in, so the LED would go dark on battery.</div></div>
+        <div class="rule"><b>1</b><div>Data goes to <strong>GPIO17</strong>: it's the <code class="i">LEDs</code> light in Home Assistant.</div></div>
+        <div class="rule"><b>2</b><div>With <strong>LED Follows Face</strong> on, it takes the face's colour: a pulse while listening, a fast pulse while thinking, a flicker while talking.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band alt" id="assemble">
+    <div class="wrap">
+      <div class="sec-head"><span class="eyebrow">Chapter 4</span><h2>Put it together.</h2>
+        <p>Back plate first, then the case. Tick each step as you go: your progress stays in this browser.</p></div>
+      <div class="phase">The back plate</div>
+      <div class="steps">
+        <article class="step"><span class="num">STEP 01</span><h3>Press in the back magnets</h3>
+          <p>Press the four <strong>6 &times; 4 mm magnets</strong> into their pockets: two beside where the LED goes, two lower down. The fifth pocket, at the top, stays empty.</p>
+          <label class="done"><input type="checkbox" id="s01">Done</label></article>
+        <article class="step"><span class="num">STEP 02</span><h3>Push in the pins</h3>
+          <p>Cut seven pieces of <strong>1.75 mm PLA filament</strong>, about 11 mm each, and push them into the holes round the edge of the plate. They line the case up later.</p>
+          <label class="done"><input type="checkbox" id="s02">Done</label></article>
+        <article class="step"><span class="num">STEP 03</span><h3>Wire and place the LED</h3>
+          <p>Solder the LED's three wires as in <a href="#wiring">Chapter 3</a>, then lay the board on the plate just above where the screen sits, <strong>LED facing the front</strong>. It overlaps the empty pocket a little.</p>
+          <p class="tip warn">Battery plus (VBAT), not VBUS, or it only lights on USB.</p>
+          <label class="done"><input type="checkbox" id="s03">Done</label></article>
+      </div>
+      <div class="phase">The case</div>
+      <div class="steps">
+        <article class="step"><span class="num">STEP 04</span><h3>Press in the side magnets</h3>
+          <p>Press the four <strong>6 &times; 3 mm magnets</strong> into the case's side walls from inside, two on each side. They let it snap onto a fridge door.</p>
+          <label class="done"><input type="checkbox" id="s04">Done</label></article>
+        <article class="step"><span class="num">STEP 05</span><h3>Drop in the module</h3>
+          <p>Lay the module face down in the case: the screen in the window, <strong>USB-C at the opening</strong>, the side buttons under the two flaps.</p>
+          <label class="done"><input type="checkbox" id="s05">Done</label></article>
+        <article class="step"><span class="num">STEP 06</span><h3>Close it</h3>
+          <p>Put the back plate on with the pins going into the case, and drive the four <strong>M2 screws</strong> through the plate into the module.</p>
+          <p class="tip">Snug them, don't crank them: plastic threads strip easily.</p>
+          <label class="done"><input type="checkbox" id="s06">Done</label></article>
+        <article class="step"><span class="num">STEP 07</span><h3>Cover the screws</h3>
+          <p>Press the <strong>felt plugs</strong> over the screws, flush with the back.</p>
+          <label class="done"><input type="checkbox" id="s07">Done</label></article>
+      </div>
+      <p class="back"><a href="#intro">See it come apart in 3D: Explode, X-ray and Labels &uarr;</a></p>
+    </div>
+  </section>
+
+  <section class="band" id="flash">
+    <div class="wrap narrow">
+      <div class="sec-head"><span class="eyebrow">Chapter 5</span><h2>Install the firmware.</h2>
+        <p>ESPHome builds it from <code class="i">nabu-amoled.yaml</code>. After the first flash over USB it updates over Wi-Fi.</p></div>
+      <ol class="ol">
+        <li><div>Make sure you run <strong>ESPHome 2026.4.0 or newer</strong>.</div></li>
+        <li><div>Get the files:
+          <div class="code"><pre>git clone https://github.com/marcinbauer-ohf/nabu-mini.git
+cd nabu-mini</pre><button class="copy" type="button">Copy</button></div></div></li>
+        <li><div>Create <code class="i">secrets.yaml</code> next to <code class="i">nabu-amoled.yaml</code> (it is git-ignored). Generate the key with <code class="i">openssl rand -base64 32</code>.
+          <div class="code"><pre>wifi_ssid: "YourNetwork"
+wifi_password: "YourPassword"
+api_encryption_key: "&lt;32 bytes base64&gt;"</pre><button class="copy" type="button">Copy</button></div></div></li>
+        <li><div>Plug the board in over USB for the first flash, and pass its serial port:
+          <div class="code"><pre>esphome run nabu-amoled.yaml --device /dev/cu.usbmodem&hellip;</pre><button class="copy" type="button">Copy</button></div></div></li>
+        <li><div>After that it updates over Wi-Fi:
+          <div class="code"><pre>esphome run nabu-amoled.yaml --device nabu-amoled.local</pre><button class="copy" type="button">Copy</button></div></div></li>
+        <li><div>Home Assistant discovers it. Accept it under <strong>Settings &rsaquo; Devices &amp; services</strong>.</div></li>
+      </ol>
+      <div class="notice"><div><p><strong>It worked if you see the logo.</strong> On power-up the screen draws the little house logo, then settles on the default blue face.</p></div></div>
+    </div>
+  </section>
+
+  <section class="band alt" id="faces">
+    <div class="wrap">
+      <div class="sec-head"><span class="eyebrow">Chapter 6</span><h2>Meet the faces.</h2>
+        <p>They follow the assistant on their own: listening, thinking, talking, back to idle. You can also show any of them from Home Assistant. These are drawn from <code class="i">led_faces.h</code>.</p></div>
+      <div class="palette">
+        <span><i style="background:#18bcf2;color:#18bcf2"></i>Blue &middot; idle, calm</span>
+        <span><i style="background:#00cc44;color:#00cc44"></i>Green &middot; positive, success</span>
+        <span><i style="background:#ff8800;color:#ff8800"></i>Orange &middot; attention, thinking</span>
+        <span><i style="background:#ff2200;color:#ff2200"></i>Red &middot; error, negative</span>
+      </div>
+      <div class="faces" id="faceGrid"></div>
+    </div>
+  </section>
+
+  <section class="band" id="extras">
+    <div class="wrap">
+      <div class="sec-head"><span class="eyebrow">Chapter 7</span><h2>Make it yours.</h2>
+        <p>Once it's in Home Assistant, there's more on the device and more to script.</p></div>
+      <div class="cards3">
+        <div class="panel"><h3>Toys and apps</h3><p>Swipe up from the bottom edge, or double-press BOOT: water, sand, marble maze, dice, Game of Life, flashlight, then Pomodoro, a timer, a metronome and games that talk to Home Assistant.</p></div>
+        <div class="panel"><h3>Control drawer</h3><p>Swipe down from the top edge for volume, brightness, the LED's brightness and the battery, drawn in dots. Three dots under them open Mic, Claude, Demo, Restart and Power off.</p></div>
+        <div class="panel"><h3>Smooth faces</h3><p>Turn on <strong>Smooth Face</strong> in Home Assistant and the face is drawn as shapes that morph, blink and follow the tilt. <strong>Claude Mode</strong> swaps in Clawd.</p></div>
+      </div>
+      <h3 class="tbl-title">Actions you can call</h3>
+      <div class="tbl"><table>
+        <tr><th>Action</th><th>Data</th><th>What it does</th></tr>
+        <tr><td><code>display_face</code></td><td><code>name</code></td><td>Show a named face</td></tr>
+        <tr><td><code>display_face_briefly</code></td><td><code>name</code>, <code>duration</code></td><td>Show a face for a while, then go back</td></tr>
+        <tr><td><code>display_text</code></td><td><code>message</code></td><td>Scroll text across the dots</td></tr>
+        <tr><td><code>display_sprite</code></td><td><code>frames</code>, <code>frame_count</code>, <code>frame_ms</code>, <code>fade</code></td><td>Play a custom animation</td></tr>
+        <tr><td><code>display_progress</code></td><td><code>value</code> 0&ndash;1</td><td>A progress bar, green to red</td></tr>
+        <tr><td><code>display_controls</code></td><td>&mdash;</td><td>Open the control drawer</td></tr>
+        <tr><td><code>display_wake</code> / <code>display_off</code></td><td>&mdash;</td><td>Back to the default face / screen off</td></tr>
+      </table></div>
+      <p class="small">Each is an ESPHome action named after the device, for example <code class="i">esphome.nabu_amoled_display_face</code>.</p>
+    </div>
+  </section>
+
+  <section class="band alt" id="help">
+    <div class="wrap">
+      <div class="sec-head"><span class="eyebrow">Chapter 8</span><h2>If something's off.</h2></div>
+      <div class="tbl"><table>
+        <tr><th>What you see</th><th>Check this</th></tr>
+        <tr><td>A red dot pulsing top-left</td><td>No Home Assistant yet (or no Wi-Fi, or Offline Mode). The face, toys and swipes still work; voice waits for HA.</td></tr>
+        <tr><td>A red mic with a slash</td><td>The mic is muted: a short PWR press, or it lay face down with <strong>Mute When Flat</strong> on. Press PWR again.</td></tr>
+        <tr><td>The LED stays dark</td><td><strong>LED Follows Face</strong> is off, or the face doesn't light it (default, neutral, sleeping). Data on GPIO17?</td></tr>
+        <tr><td>The LED only works on USB</td><td>It's powered from VBUS. Move it to VBAT.</td></tr>
+        <tr><td>It restarted on its own</td><td>Home Assistant shows why in <strong>Last Restart Reason</strong>. Logs come out on the USB cable: <code>esphome logs nabu-amoled.yaml --device /dev/cu.usbmodem&hellip;</code></td></tr>
+      </table></div>
+    </div>
+  </section>
+
+  <footer class="gfoot"><div class="wrap">
+    <span>Nabu Mini &middot; the Casita face on an AMOLED &middot; community project</span>
+    <span>A personal project, not an official Open Home Foundation or Nabu Casa product.</span>
+  </div></footer>
+</main>
+
+<script type="importmap">
+  { "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { unzipSync, strFromU8 } from 'three/addons/libs/fflate.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+const $ = (id) => document.getElementById(id);
+const FRAME_MS = 300;  // Face Frame Speed, the firmware's default; the boot logo runs at 150 ms a frame like on the device
+const LOOP = 24;       // seconds in one tour
+
+// What the screen shows: [start s, face, ms a frame]. The logo plays once and holds; the rest loop.
+const SCREEN = [[0, null, 0], [0.8, 'logo', 150], [3.6, 'default', FRAME_MS], [6.5, 'listening', FRAME_MS],
+  [8.6, 'thinking', FRAME_MS], [10.0, 'talking', FRAME_MS], [11.8, 'light_on', FRAME_MS],
+  [13.6, 'happy', FRAME_MS], [15.4, 'heart', FRAME_MS], [19.4, 'wink', FRAME_MS], [21.2, 'default', FRAME_MS]];
+// Camera keys in mm: [s, where it is, what it looks at]. The device turns once between SPIN[0] and SPIN[1] s.
+const CAM = [[0, [300, 170, 360], [0, 30, 0]], [3.4, [60, 60, 400], [0, 31, 0]], [6.5, [-50, 45, 330], [0, 31, 0]],
+  [14.8, [30, 40, 290], [0, 31, 0]], [19.6, [200, 110, 360], [0, 30, 0]], [24, [0, 50, 330], [0, 31, 0]]];
+const SPIN = [15.2, 19.6];
+
+// ── stage ────────────────────────────────────────────────────────────────────
+const canvas = $('stage');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.NeutralToneMapping;  // keeps the dots' colours; ACES bleaches bright ones toward white
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+// A dark stage: the room only hints at fill, the floor falls off into black, a key and a rim light do the work.
+// All neutral grey, so the only colour in the scene is the screen and the LED.
+const BG = 0x050505;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(BG);
+scene.fog = new THREE.Fog(BG, 380, 1100);
+const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environment = env;
+scene.environmentIntensity = 0.12;
+
+const camera = new THREE.PerspectiveCamera(16, 16 / 9, 20, 5000);  // near 20 mm: depth to spare for thin parts
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.enableZoom = false;  // the wheel scrolls the page down to the guide
+controls.minDistance = 90;
+controls.maxDistance = 900;
+controls.maxPolarAngle = THREE.MathUtils.degToRad(86);
+controls.target.set(0, 31, 0);
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000),
+  new THREE.MeshPhysicalMaterial({ color: 0x1a1a1a, roughness: 0.85, specularIntensity: 0.25 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const key = new THREE.SpotLight(0xffffff, 2.6, 0, 0.2, 1, 0);
+key.position.set(-260, 360, 300);
+key.target.position.set(0, 25, 0);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.near = 200;
+key.shadow.camera.far = 1200;
+key.shadow.bias = -0.0002;
+scene.add(key, key.target);
+const rim = new THREE.SpotLight(0xe6e6e6, 6, 0, 0.25, 1, 0);  // grazes the back, so it doesn't blow out in the spin
+rim.position.set(300, 220, -200);
+rim.target.position.set(0, 35, 0);
+const fill = new THREE.DirectionalLight(0xffffff, 0.4);
+fill.position.set(0, 80, 400);
+scene.add(rim, rim.target, fill);
+const LIGHTS = [[key, key.intensity], [rim, rim.intensity], [fill, fill.intensity]];  // their levels, for the showcase's fade-in
+
+// The lens: depth of field (focus follows the camera), bloom on the dots and highlights, then a vignette and grain
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+composer.addPass(new RenderPass(scene, camera));
+const bokeh = new BokehPass(scene, camera, { focus: 330, aperture: 0.00003, maxblur: 0.008 });
+composer.addPass(bokeh);
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.25, 0.3, 0.9));
+composer.addPass(new OutputPass());
+// The showcase's title card, drawn over the finished image (after tone mapping, before the grain) so recordings
+// have it: an orthographic overlay with one textured plane
+const cardCanvas = document.createElement('canvas');
+cardCanvas.width = 2048; cardCanvas.height = 512;
+const cardTex = new THREE.CanvasTexture(cardCanvas);
+cardTex.colorSpace = THREE.SRGBColorSpace;
+function drawCard() {
+  const c = cardCanvas.getContext('2d');
+  c.clearRect(0, 0, 2048, 512);
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillStyle = '#ffffff';
+  c.font = '600 200px "Geist", system-ui, sans-serif';
+  c.fillText('Nabu Mini', 1024, 210);
+  c.fillStyle = '#b9bdc8';
+  c.font = '400 56px "Geist Mono", ui-monospace, monospace';
+  c.fillText('a Home Assistant voice satellite', 1024, 400);
+  cardTex.needsUpdate = true;
+}
+drawCard();
+document.fonts?.ready.then(drawCard);
+const cardMat = new THREE.MeshBasicMaterial({ map: cardTex, transparent: true, opacity: 0, depthTest: false, depthWrite: false });
+const cardMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), cardMat);
+const overlay = new THREE.Scene();
+overlay.add(cardMesh);
+const overlayCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
+const overlayPass = new RenderPass(overlay, overlayCam);
+overlayPass.clear = false;
+overlayPass.enabled = false;
+composer.addPass(overlayPass);
+function setCard(k, y) {  // k: opacity, y: height (-1 bottom, 1 top)
+  cardMat.opacity = k;
+  cardMesh.position.y = y;
+  overlayCam.left = -camera.aspect;
+  overlayCam.right = camera.aspect;
+  overlayCam.updateProjectionMatrix();
+}
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; varying vec2 vUv;
+    float rand(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      c.rgb *= mix(1.0, 0.25, smoothstep(0.3, 0.85, length(vUv - 0.5)));  // vignette
+      c.rgb += (rand(vUv * 997.0 + fract(time) * 61.0) - 0.5) * 0.03;    // grain
+      gl_FragColor = c;
+    }`,
+});
+composer.addPass(grade);
+
+// ── the device ───────────────────────────────────────────────────────────────
+// Everything inside `model` is in the 3MF's own mm: front face +Z, roof +Y, assembled. The screen window is
+// 41.5 x 34 mm around (114, -0.25); the glass is 41.3 x 33.8 with its front 0.5 mm under the case front.
+const GW = 41.3, GH = 33.8, AW = 35.33;  // glass, and the 448x368 panel's active width (1.8" diagonal)
+const device = new THREE.Group();
+const model = new THREE.Group();
+device.add(model);
+scene.add(device);
+
+// Contact shadow: the case's footprint (53 x 16.4 mm), blurred, darkening the floor right under it; the key light's
+// shadow falls behind it and is too coarse for that. A child of the device, so it turns with it.
+function contactShadow() {
+  const PX = 6, W = 110, D = 70;  // canvas px per mm; the patch of floor in mm
+  const c = document.createElement('canvas');
+  c.width = W * PX; c.height = D * PX;
+  const x = c.getContext('2d');
+  const footprint = (blurMm, alpha, growMm) => {
+    x.shadowColor = `rgba(0, 0, 0, ${alpha})`;
+    x.shadowBlur = blurMm * PX;
+    x.shadowOffsetX = c.width;  // the shape is drawn off the canvas, so only its blurred shadow lands on it
+    x.beginPath();
+    x.roundRect((W - 53 - growMm) / 2 * PX - c.width, (D - 16.4 - growMm) / 2 * PX, (53 + growMm) * PX, (16.4 + growMm) * PX, 5 * PX);
+    x.fill();
+  };
+  footprint(10, 0.6, 6);  // tuning knobs: the wide, soft occlusion...
+  footprint(1.5, 0.9, 0);  // ...and the dark line where it stands
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, D),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.3;  // clear of the floor (near plane 20 mm gives the depth for it)
+  return mesh;
+}
+const contact = contactShadow();
+device.add(contact);
+contact.renderOrder = -1;  // under everything see-through
+
+// The LED in the attic shines through the PLA: an emission that falls off with distance from it, added to the case
+// material. Light scattered in plastic has a bright core and a wide soft halo, so two Gaussians: sigma 6 mm
+// (2 sigma^2 = 72) and 16 mm (512). The roof's front wall is 1 mm thick; the back plate is thicker.
+const led = { color: { value: new THREE.Color(0, 0, 0) }, pos: { value: new THREE.Vector3() } };
+function litFromInside(mat, gain) {
+  mat.userData.ledGain = { value: gain };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { ledColor: led.color, ledPos: led.pos, ledGain: mat.userData.ledGain });
+    sh.vertexShader = 'varying vec3 vLedW;\n' + sh.vertexShader.replace('#include <project_vertex>',
+      '#include <project_vertex>\n  vLedW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = 'uniform vec3 ledColor; uniform vec3 ledPos; uniform float ledGain; varying vec3 vLedW;\n' +
+      sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  float ledD = distance(vLedW, ledPos);
+  float ledD2 = ledD * ledD;
+  totalEmissiveRadiance += ledColor * ledGain * (0.55 * exp(-ledD2 / 72.0) + 0.45 * exp(-ledD2 / 512.0));`);
+  };
+  return mat;
+}
+const caseMat = litFromInside(new THREE.MeshPhysicalMaterial({ color: 0xe8e8e4, roughness: 0.5, sheen: 0.15, sheenRoughness: 0.8 }), 1);
+const backMat = litFromInside(new THREE.MeshPhysicalMaterial({ color: 0xe8e8e4, roughness: 0.5, sheen: 0.15, sheenRoughness: 0.8 }), 0.25);  // the LED faces front; its board shades the back
+const darkMat = new THREE.MeshStandardMaterial({ color: 0x050507, roughness: 0.6 });
+
+function roundedRect(w, h, r) {
+  const s = new THREE.Shape(), x = -w / 2, y = -h / 2;
+  s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r);
+  s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r);
+  s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+  return s;
+}
+// A w x h rounded box centred on (cx, cy), from z front to back (3MF mm), its edges rounded by `bevel`
+function box(w, h, r, cx, cy, front, back, mats, bevel = 0, parent = model) {
+  const geo = new THREE.ExtrudeGeometry(roundedRect(w - 2 * bevel, h - 2 * bevel, r - bevel), { depth: front - back - 2 * bevel,
+    bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 12 });
+  const mesh = new THREE.Mesh(geo, mats);
+  mesh.position.set(cx, cy, back + bevel);
+  parent.add(mesh);
+  return mesh;
+}
+
+// The screen: a canvas the faces are drawn on, as the glass's emission. Cap UVs are the shape's mm, hence repeat/offset.
+const IW = 1024, IH = Math.round(IW * GH / GW);
+const screen = document.createElement('canvas');
+screen.width = IW; screen.height = IH;
+const g = screen.getContext('2d');
+const tex = new THREE.CanvasTexture(screen);
+tex.colorSpace = THREE.SRGBColorSpace;
+tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+tex.repeat.set(1 / GW, 1 / GH);
+tex.offset.set(0.5, 0.5);
+// Unlit, so the screen shows only its dots: no reflections or highlights on it. A little over 1 so the dots glow
+// slightly; much more and tone mapping washes their colour out (tuning knob).
+const glassMat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(2.2, 2.2, 2.2) });
+// The parts that come apart in the exploded view, each in its own group (moved along z, the case's depth)
+const part = { module: new THREE.Group(), led: new THREE.Group(), pins: new THREE.Group(), magnets: new THREE.Group(), felt: new THREE.Group(),
+  sideL: new THREE.Group(), sideR: new THREE.Group(), screws: new THREE.Group() };
+model.add(...Object.values(part));
+const xrayParts = [];  // [mesh, its own material]: what the X-ray view turns see-through
+const glass = box(GW, GH, 5, 114, -0.25, -0.5, -1.9, [glassMat, darkMat], 0, part.module);  // the glass
+glass.renderOrder = 10;  // see-through in X-ray: drawn after the outlines, always, or they flash as the order flips
+
+// ── inside, as built: the display module on the back plate, the LED board in the roof between two magnets, the pins
+// that line the parts up. Sizes and places measured from print/*.3mf.
+// The module: the screen with a 2 mm black bezel round it, and behind that its circuit board, bare, the parts on its
+// back facing the back plate. Board and bezel: the glass + 4 mm, centred on the window (114, -0.25).
+const moduleMat = new THREE.MeshStandardMaterial({ color: 0x121214, roughness: 0.45, metalness: 0.3, envMap: env, envMapIntensity: 0.6 });
+const metalMat = new THREE.MeshStandardMaterial({ color: 0xd4d4d8, metalness: 1, roughness: 0.3, envMap: env });
+const MW = GW + 4, MH = GH + 4, MX0 = 114 - MW / 2, MY1 = -0.25 + MH / 2;  // module size, its left and top edges
+const bezel = box(MW, MH, 7, 114, -0.25, -1.25, -3.1, moduleMat, 0.4, part.module);  // clear of the shell's lip (-1.1)
+xrayParts.push([bezel, moduleMat]);
+// Behind the bezel the module is as deep as the case lets it be, down to the back plate: a 1.2 mm black wall round
+// the board, open at the back so the board shows
+const wallShape = roundedRect(MW, MH, 7);
+wallShape.holes.push(roundedRect(MW - 2.4, MH - 2.4, 5.8));
+const wall = new THREE.Mesh(new THREE.ExtrudeGeometry(wallShape, { depth: 10.8 - 3.1, bevelEnabled: false, curveSegments: 12 }), moduleMat);
+wall.position.set(114, -0.25, -10.8);  // 0.05 mm off the plate, so the two never share a face
+part.module.add(wall);
+xrayParts.push([wall, moduleMat]);
+// The board's back: solder mask, traces, pads, vias and silkscreen, drawn once (16 px a mm). The cap's UVs are its
+// mm, so a point (x, y) is at canvas ((x - MX0) * PX, (MY1 - y) * PX). Seen from behind the cap is mirrored, so
+// only the text is drawn mirrored, round its own anchor.
+function seeded(seed) { return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296); }
+const PX = 16, board = document.createElement('canvas');
+board.width = Math.round(MW * PX); board.height = Math.round(MH * PX);
+const bctx = board.getContext('2d'), rand = seeded(7);
+const cx = (x) => (x - MX0) * PX, cy = (y) => (MY1 - y) * PX;
+// The back plate's four screws go into standoffs on the board's back, here (x, y): keep the parts clear of them
+const SCREWS = [[96, -12], [96, 12], [132, -12], [132, 12]];
+// [x, y, w, h, height, colour]: the chips and parts on the back, mm (centre, size), z down from the board
+const PARTS = [
+  [106, 0, 7, 7, 0.9, 0x1b1b1d],      // ESP32-S3
+  [117.5, 2.5, 6, 5, 0.8, 0x1b1b1d],  // flash
+  [125, -8, 5, 5, 0.9, 0x1b1b1d],     // AXP2101, power
+  [102, -10, 3, 3, 0.9, 0x1b1b1d],    // ES8311, audio
+  [124.5, 6.5, 4, 4, 0.9, 0x1b1b1d],  // ES7210, mics
+  [112, 10, 2.5, 3, 0.86, 0x1b1b1d],  // QMI8658, IMU
+  [98, 7, 3, 3, 0.8, 0x1b1b1d],       // PCF85063, clock
+  [106, 6.8, 3.2, 2.5, 0.8, 0xbfc2c8],  // crystal
+  [114, 14.8, 3.4, 2.4, 1, 0xbfc2c8],   // microphone
+  [121, 15.2, 9, 2.6, 1.2, 0x2a2a2c],    // antenna
+  [104.5, -15.5, 4.5, 3.6, 3.4, 0xe9e6dc],  // speaker connector
+  [123, -15, 6, 4.5, 4, 0xe9e6dc],         // battery connector
+  [100, -17.2, 3.6, 3, 1.6, 0x2c2c30],     // side buttons, behind the shell's flaps
+  [128, -17.2, 3.6, 3, 1.6, 0x2c2c30],
+];
+bctx.fillStyle = '#0e3a2a';
+bctx.fillRect(0, 0, board.width, board.height);
+bctx.lineCap = 'round';
+for (let i = 0; i < 70; i++) {  // traces: short runs with 45-degree bends between the parts
+  const [x0, y0] = PARTS[i % PARTS.length], [x1, y1] = PARTS[(i * 7 + 3) % PARTS.length];
+  const ox = (rand() - 0.5) * 4, oy = (rand() - 0.5) * 4;
+  bctx.strokeStyle = rand() < 0.5 ? '#1a5a40' : '#16503a';
+  bctx.lineWidth = (0.18 + rand() * 0.22) * PX;
+  bctx.beginPath();
+  bctx.moveTo(cx(x0 + ox), cy(y0 + oy));
+  const d = Math.min(Math.abs(x1 - x0), Math.abs(y1 - y0));  // the diagonal part
+  const kx = x0 + ox + Math.sign(x1 - x0) * d, ky = y0 + oy + Math.sign(y1 - y0) * d;
+  bctx.lineTo(cx(kx), cy(ky));
+  bctx.lineTo(cx(x1 + ox), cy(y1 + oy));
+  bctx.stroke();
+}
+for (let i = 0; i < 60; i++) {  // vias
+  const x = MX0 + 2 + rand() * (MW - 4), y = MY1 - 2 - rand() * (MH - 4);
+  bctx.fillStyle = '#c9a14a'; bctx.beginPath(); bctx.arc(cx(x), cy(y), 0.35 * PX, 0, Math.PI * 2); bctx.fill();
+  bctx.fillStyle = '#0a0a0a'; bctx.beginPath(); bctx.arc(cx(x), cy(y), 0.15 * PX, 0, Math.PI * 2); bctx.fill();
+}
+bctx.strokeStyle = 'rgba(235, 240, 235, 0.8)';
+bctx.lineWidth = 0.12 * PX;
+for (const [x, y] of SCREWS) {  // a plated ring under each standoff
+  bctx.fillStyle = '#c9a14a';
+  bctx.beginPath(); bctx.arc(cx(x), cy(y), 2.6 * PX, 0, Math.PI * 2); bctx.fill();
+}
+for (const [x, y, w, h] of PARTS) {  // pads and the silkscreen outline round each part
+  bctx.fillStyle = '#c9a14a';
+  bctx.fillRect(cx(x - w / 2 - 0.3), cy(y + h / 2 + 0.3), (w + 0.6) * PX, (h + 0.6) * PX);
+  bctx.strokeRect(cx(x - w / 2 - 0.7), cy(y + h / 2 + 0.7), (w + 1.4) * PX, (h + 1.4) * PX);
+}
+const silk = (str, x, y, mm) => {
+  bctx.save();
+  bctx.translate(cx(x), cy(y));
+  bctx.scale(-1, 1);
+  bctx.fillStyle = 'rgba(235, 240, 235, 0.85)';
+  bctx.font = `600 ${mm * PX}px system-ui, sans-serif`;
+  bctx.textAlign = 'center';
+  bctx.textBaseline = 'middle';
+  bctx.fillText(str, 0, 0);
+  bctx.restore();
+};
+silk('ESP32-S3-Touch-AMOLED-1.8', 112, -4.8, 1.5);
+silk('V2', 133, 1, 1.4);
+silk('BOOT', 100, -14.3, 1.1);
+silk('PWR', 128, -11.6, 1.1);
+const boardTex = new THREE.CanvasTexture(board);
+boardTex.colorSpace = THREE.SRGBColorSpace;
+boardTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+boardTex.repeat.set(1 / MW, 1 / MH);
+boardTex.offset.set(0.5, 0.5);
+const boardMat = new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.55, metalness: 0.1 });
+const BW = MW - 2.6, BH = MH - 2.6;  // the board fits inside the module's 1.2 mm wall, 0.1 mm to spare
+box(BW, BH, 5.7, 114, -0.25, -3.1, -4.1, [boardMat, new THREE.MeshStandardMaterial({ color: 0x0e3a2a, roughness: 0.6 })], 0, part.module);
+// The board's front faces the display: plain solder mask there (the texture is the back's)
+const boardFront = new THREE.Mesh(new THREE.ShapeGeometry(roundedRect(BW, BH, 5.7), 12), new THREE.MeshStandardMaterial({ color: 0x0e3a2a, roughness: 0.6 }));
+boardFront.position.set(114, -0.25, -3.05);
+part.module.add(boardFront);
+for (const [x, y, w, h, z, color] of PARTS) {
+  const metal = color === 0xbfc2c8;
+  const chip = new THREE.Mesh(new THREE.BoxGeometry(w, h, z),
+    metal ? metalMat : new THREE.MeshStandardMaterial({ color, roughness: color === 0xe9e6dc ? 0.6 : 0.35 }));
+  chip.position.set(x, y, -4.1 - z / 2);
+  part.module.add(chip);
+}
+// Passives: 0402s and 0603s round the chips (tan capacitors, black resistors), one instanced mesh
+const passives = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.5, 0.35), new THREE.MeshStandardMaterial({ roughness: 0.5 }), 90);
+const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), one = new THREE.Vector3();
+for (let i = 0, placed = 0; placed < 90 && i < 2000; i++) {
+  const x = MX0 + 2.5 + rand() * (MW - 5), y = MY1 - 2.5 - rand() * (MH - 5), big = rand() < 0.3;
+  if (PARTS.some(([px, py, w, h]) => Math.abs(x - px) < w / 2 + 1.2 && Math.abs(y - py) < h / 2 + 1.2)) continue;
+  if (Math.abs(x - 114) < 5.5 && y < -11) continue;  // the USB-C port
+  if (SCREWS.some(([sx, sy]) => Math.hypot(x - sx, y - sy) < 3.4)) continue;  // the standoffs
+  q.setFromAxisAngle(v3.set(0, 0, 1), rand() < 0.5 ? 0 : Math.PI / 2);
+  one.set(big ? 1.6 : 1, big ? 1.6 : 1, 1);
+  m4.compose(v3.set(x, y, -4.1 - 0.175), q, one);
+  passives.setMatrixAt(placed, m4);
+  passives.setColorAt(placed++, new THREE.Color(rand() < 0.6 ? 0xb8925a : 0x161616));
+}
+part.module.add(passives);
+// Standoffs: black posts from the board's back down to just off the back plate, a threaded hole in each for a screw
+const standoffGeo = new THREE.CylinderGeometry(2.2, 2.2, 10.8 - 4.1, 32).rotateX(Math.PI / 2);
+const holeGeo = new THREE.CircleGeometry(1, 24);
+for (const [x, y] of SCREWS) {
+  const post = new THREE.Mesh(standoffGeo, moduleMat);
+  post.position.set(x, y, -(4.1 + 10.8) / 2);
+  const hole = new THREE.Mesh(holeGeo, darkMat);
+  hole.rotation.y = Math.PI;  // facing the back plate
+  hole.position.set(x, y, -10.85);  // 0.05 mm off the standoff's end
+  part.module.add(post, hole);
+  xrayParts.push([post, moduleMat]);
+}
+// Its USB-C port, on the board's back at the bottom edge, behind the shell's opening (x 114, 5.75 mm behind the
+// front): a metal shell going in, its rim round a dark mouth
+const usbRim = roundedRect(8.94, 3.26, 1.6);
+usbRim.holes.push(roundedRect(8.3, 2.6, 1.3));
+const usb = new THREE.Mesh(new THREE.ExtrudeGeometry(usbRim, { depth: 7.3, bevelEnabled: false, curveSegments: 12 }), metalMat);
+usb.rotation.x = -Math.PI / 2;  // its face in the module's bottom edge, going in
+usb.position.set(114, -0.25 - MH / 2 - 0.15, -5.75);
+const usbMouth = new THREE.Mesh(new THREE.PlaneGeometry(8.3, 2.6), darkMat);
+usbMouth.rotation.x = Math.PI / 2;
+usbMouth.position.set(114, -0.25 - MH / 2 + 0.6, -5.75);
+part.module.add(usb, usbMouth);
+// The LED board: the common single WS2812B board, 10 mm round and 1.6 mm thick with the 5 x 5 mm LED on it (about
+// 3.2 mm in all), lying on the back plate just above the display, over the bottom of the unused 5th magnet hole
+// (114, 29.5). The LED faces the front; its lens lights up.
+const ledLensMat = new THREE.MeshBasicMaterial({ color: 0x333333 });
+const pcb = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 1.6, 48).rotateX(Math.PI / 2), moduleMat);
+pcb.position.set(114, 23.9, -10.8 + 0.8);  // 0.05 mm off the plate
+const ledBody = new THREE.Mesh(new THREE.BoxGeometry(5, 5, 1.6), new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.4 }));
+ledBody.position.set(114, 23.9, -9.2 + 0.8);
+const ledLens = new THREE.Mesh(new THREE.CircleGeometry(1.8, 32), ledLensMat);
+ledLens.position.set(114, 23.9, -7.58);
+part.led.add(pcb, ledBody, ledLens);
+// Magnets: 6 x 4 mm discs in the four other 6.5 mm pockets, just under the plate's face
+const magnetGeo = new THREE.CylinderGeometry(3, 3, 4, 40).rotateX(Math.PI / 2);
+for (const [x, y] of [[105, 23], [123, 23], [105, -12], [123, -12]]) {
+  const magnet = new THREE.Mesh(magnetGeo, metalMat);
+  magnet.position.set(x, y, -13.05);
+  part.magnets.add(magnet);
+}
+// The case's side magnets: 6 x 3 mm, two in each side wall (y -6 and 10, 6.85 mm behind the front), in 3.2 mm deep
+// holes from inside, for snapping onto a fridge door or a whiteboard
+const sideMagnetGeo = new THREE.CylinderGeometry(3, 3, 2.9, 40).rotateZ(Math.PI / 2);  // 0.1 short of the hole's floor
+const sideMagnetMat = metalMat.clone();  // its own, so they can glow in the showcase's magnet shot
+for (const y of [-6, 10]) {
+  for (const [group, x] of [[part.sideL, 89.55], [part.sideR, 138.45]]) {
+    const magnet = new THREE.Mesh(sideMagnetGeo, sideMagnetMat);
+    magnet.position.set(x, y, -6.85);
+    group.add(magnet);
+  }
+}
+// Pins: 1.75 mm filament, 11 mm long, from the bottom of their holes up into the shell
+const pinMat = new THREE.MeshStandardMaterial({ color: 0xcfcdc8, roughness: 0.7 });
+const pinGeo = new THREE.CylinderGeometry(0.875, 0.875, 10.9, 16).rotateX(Math.PI / 2);  // 0.1 off the hole's floor
+for (const [x, y] of [[89.2, 2], [138.8, 2], [100, 28.5], [128, 28.5], [114, 37], [92.2, -18], [136, -17.8]]) {
+  const pin = new THREE.Mesh(pinGeo, pinMat);
+  pin.position.set(x, y, -14.45 + 5.45);
+  part.pins.add(pin);
+  xrayParts.push([pin, pinMat]);
+}
+
+// The screws: M2, through the back plate into the module's standoffs. The head sits in the counterbore's inner
+// pocket (seat 2.2 mm in from the back, z -13.8 to -15.2), under the felt; the shank goes 7 mm up into the standoff.
+const screwMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2e, metalness: 0.6, roughness: 0.35, envMap: env });
+const screwHead = new THREE.Shape().absarc(0, 0, 2, 0, Math.PI * 2);
+const hexHole = new THREE.Path();
+for (let i = 0; i <= 6; i++) hexHole[i ? 'lineTo' : 'moveTo'](0.85 * Math.cos(i * Math.PI / 3), 0.85 * Math.sin(i * Math.PI / 3));
+screwHead.holes.push(hexHole);
+const screwHeadGeo = new THREE.ExtrudeGeometry(screwHead, { depth: 1.3, bevelEnabled: false, curveSegments: 28 });  // clear of seat and felt
+const shankGeo = new THREE.CylinderGeometry(1, 1, 7.2, 20).rotateX(Math.PI / 2);
+for (const [x, y] of SCREWS) {
+  const head = new THREE.Mesh(screwHeadGeo, screwMat);
+  head.position.set(x, y, -15.15);
+  const shank = new THREE.Mesh(shankGeo, screwMat);
+  shank.position.set(x, y, -13.8 + 3.6);
+  part.screws.add(head, shank);
+}
+// Felt plugs in the back plate's four screw holes (x 96 / 132, y -12 / 12), over the screws: they fill the 6.6 mm
+// step of the counterbore, flush with the back (z -16); the chamfer stays as a ring around them.
+const fuzz = document.createElement('canvas');
+fuzz.width = fuzz.height = 64;
+const fz = fuzz.getContext('2d');
+for (let i = 0; i < 64 * 64; i++) {
+  const v = 205 + Math.random() * 50 | 0;  // fine grain, light enough for white felt
+  fz.fillStyle = `rgb(${v},${v},${v})`;
+  fz.fillRect(i % 64, i >> 6, 1, 1);
+}
+const fuzzTex = new THREE.CanvasTexture(fuzz);
+fuzzTex.wrapS = fuzzTex.wrapT = THREE.RepeatWrapping;
+fuzzTex.repeat.set(0.25, 0.25);  // the cap's UVs are in mm: 16 px of fibres a mm
+const feltMat = new THREE.MeshPhysicalMaterial({ color: 0xf2f1ec, map: fuzzTex, roughness: 1, sheen: 1, sheenColor: 0xffffff, sheenRoughness: 0.5 });
+const feltGeo = new THREE.ExtrudeGeometry(new THREE.Shape().absarc(0, 0, 3.1, 0, Math.PI * 2),  // with the bevel: r 3.25, 0.8 thick
+  { depth: 0.5, curveSegments: 40, bevelEnabled: true, bevelThickness: 0.15, bevelSize: 0.15, bevelSegments: 2 });
+for (const [x, y] of [[96, -12], [96, 12], [132, -12], [132, 12]]) {
+  const felt = new THREE.Mesh(feltGeo, feltMat);
+  felt.position.set(x, y, -16 + 0.15);
+  part.felt.add(felt);
+  xrayParts.push([felt, feltMat]);
+}
+
+const PPM = IW / GW, S = AW / 448 * PPM, OX = (GW - AW) / 2 * PPM, OY = (GH - AW * 368 / 448) / 2 * PPM;
+function drawScreen(bitmap, brightness) {
+  g.globalCompositeOperation = 'source-over';
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, IW, IH);
+  // amoled_grid.h: 20x10 dots of radius 9 on a 22 px pitch, the 440x220 grid centred on the 448x368 panel
+  const r = 9 * S;
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; bitmap && i + 4 < bitmap.length && bitmap[i] !== 255; i += 5) {
+    const [x, y, R, G, B] = bitmap.slice(i, i + 5);
+    g.fillStyle = `rgb(${R * brightness | 0},${G * brightness | 0},${B * brightness | 0})`;  // crisp: no halo on the glass
+    g.beginPath();
+    g.arc(OX + (4 + 22 * x + 11) * S, OY + (74 + 22 * y + 11) * S, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  tex.needsUpdate = true;
+}
+drawScreen(null, 1);
+
+// ── faces (led_faces.h) ──────────────────────────────────────────────────────
+const FACES = {};
+function parseFaces(src) {
+  const bitmaps = {};
+  for (const m of src.matchAll(/static const uint8_t (F_\w+)\[\]\s*=\s*\{([^}]*)\};/g))
+    bitmaps[m[1]] = m[2].split(',').map((v) => parseInt(v, 10)).filter((v) => !Number.isNaN(v));
+  for (const m of src.matchAll(/\{"(\w+)",\s*(\d+),\s*\{([^}]*)\}\}/g)) {
+    const frames = m[3].split(',').map((s) => s.trim()).filter((s) => s.startsWith('F_')).slice(0, +m[2]).map((n) => bitmaps[n]).filter(Boolean);
+    if (frames.length) FACES[m[1]] = frames;
+  }
+}
+
+// ── what plays when ──────────────────────────────────────────────────────────
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let tour = !reduceMotion;   // the camera follows CAM and the device spins
+let picked = '';            // a face chosen in the menu, looping, instead of the tour's faces
+let pickedAt = 0;
+let t0 = performance.now();
+let recording = null;
+
+function screenAt(t, list = SCREEN) {
+  if (picked) {
+    const frames = FACES[picked];
+    const since = (performance.now() - pickedAt) / 1000;
+    return [picked, Math.floor(since * 1000 / FRAME_MS) % frames.length, 1, FRAME_MS, since];
+  }
+  const [start, face, ms] = list.findLast((e) => e[0] <= t);
+  if (!face || !FACES[face]) return [null, 0, 1, 0, 0];
+  const frames = FACES[face];
+  let n = Math.floor((t - start) * 1000 / ms);
+  if (face === 'logo') {  // once, brightening as it goes (display mode 6), then holds the last frame
+    n = Math.min(n, frames.length - 1);
+    return [face, n, 0.35 + 0.65 * n / (frames.length - 1), ms, t - start];
+  }
+  return [face, n % frames.length, 1, ms, t - start];
+}
+
+// ── the LED in the attic: GPIO17's WS2812B with LED Follows Face on (nabu-amoled.yaml, led_refresh) ─────────────
+// Where its light is: the LED faces the front from its board at (114, 23.9) on the back plate, lighting the roof's
+// 1 mm front wall from inside, so the glow is centred in the cavity in front of it. Tuning knob.
+const LED_AT = new THREE.Vector3(114, 23.9, -4);
+const LED_GLOW = 6;  // tuning knob: how strongly it shows through the PLA
+// The firmware's table: faces that light it and their effect; any other face (default, neutral, sleeping, the
+// boot logo...) leaves it off. Colour: the face's most common dot colour in its first frame, at 70 %.
+const LED_FX = { listening: 'Pulse', claude_listening: 'Pulse', thinking: 'Fast Pulse', claude_thinking: 'Fast Pulse',
+  talking: 'Flicker', claude_talking: 'Flicker', sad: 'Slow Pulse', claude_sad: 'Slow Pulse', cry: 'Slow Pulse',
+  error: 'Fast Pulse', angry: 'Fast Pulse', claude_angry: 'Fast Pulse', laugh: 'Fast Pulse', giggle: 'Fast Pulse',
+  heart: 'Pulse', music: 'Rainbow', disconnected: 'Slow Pulse', confused: 'Fast Pulse', dizzy: 'Rainbow',
+  yawn: 'Slow Pulse', blush: 'Pulse', low_battery: 'Slow Pulse', charging: 'Pulse', recording: 'Pulse',
+  walkie: 'Pulse', timer_done: 'Fast Pulse', color: 'Rainbow', muted: 'Slow Pulse' };  // muted: the mic mute's pulse
+for (const f of ('unmuted unplugged surprised happy grin joy wink cool kitt pizza ok light_on light_off switch_on ' +
+  'switch_off lock_closed lock_open cover_up cover_down scene fan_on fan_off media_play media_pause media_next ' +
+  'media_prev volume_up volume_down brightness temperature weather clock vacuum list claude_surprised claude_happy').split(' '))
+  LED_FX[f] = 'steady';
+// ESPHome's pulse effects: [s from full to the low and back up again, the low]
+const PULSE = { 'Pulse': [1, 0.1], 'Fast Pulse': [0.3, 0.1], 'Slow Pulse': [2.5, 0.05] };
+
+function mostCommonColor(bitmap) {
+  const n = {};
+  let best = null;
+  for (let i = 0; i + 4 < bitmap.length && bitmap[i] !== 255; i += 5) {
+    const k = bitmap.slice(i + 2, i + 5).join(',');
+    n[k] = (n[k] || 0) + 1;
+    if (!best || n[k] > n[best]) best = k;
+  }
+  return best && best.split(',').map(Number);
+}
+const ledColor = new THREE.Color();
+const spill = new THREE.PointLight(0xffffff, 0, 160, 0);  // its light on the floor and the case front
+spill.position.set(114, 24, 9);
+model.add(spill);
+function setLed(face, since) {
+  const fx = face && LED_FX[face];
+  const rgb = fx && mostCommonColor(FACES[face][0]);
+  let level = 0;
+  if (rgb) {
+    level = 0.7;
+    ledColor.setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
+    if (PULSE[fx]) {
+      const [p, low] = PULSE[fx];
+      level *= low + (1 - low) * (0.5 + 0.5 * Math.cos(Math.PI * since / p));
+    } else if (fx === 'Flicker') {
+      level *= 1 - 0.15 * (0.5 + 0.5 * Math.sin(since * 23) * Math.sin(since * 7.3));
+    } else if (fx === 'Rainbow') {
+      ledColor.setHSL((since / 3) % 1, 1, 0.5, THREE.SRGBColorSpace);
+    }
+  }
+  led.color.value.copy(ledColor).multiplyScalar(level * LED_GLOW);
+  model.updateWorldMatrix(true, false);
+  led.pos.value.copy(LED_AT).add(part.led.position).applyMatrix4(model.matrixWorld);
+  spill.color.copy(ledColor);
+  spill.intensity = level * 2 * (1 - shellOff);  // light through the case's front: none with the shell off
+  ledLensMat.color.copy(ledColor).multiplyScalar(level * 6);
+  if (!level) ledLensMat.color.setHex(0x333333);
+}
+
+const ease = (u) => u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2;
+const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
+function cameraAt(t, keys = CAM, easing = ease) {
+  let i = 0;
+  while (i < keys.length - 2 && t >= keys[i + 1][0]) i++;
+  const [ta, pa, la] = keys[i], [tb, pb, lb] = keys[i + 1];
+  const u = easing(THREE.MathUtils.clamp((t - ta) / (tb - ta), 0, 1));
+  camera.position.lerpVectors(tmpA.fromArray(pa), tmpB.fromArray(pb), u);
+  controls.target.lerpVectors(tmpA.fromArray(la), tmpB.fromArray(lb), u);
+  camera.lookAt(controls.target);
+}
+
+// ── the device's own UI (amoled_grid.h), redrawn here: the control drawer, the toys gallery, two toys ─────────
+// All in panel px (448 x 368) on the face's lattice: 22 px cells, dots of radius 9, the 20x10 face grid at (4, 74),
+// so the rows above it start at -3. UI_SCRIPT plays it through with a finger, like someone using it.
+const CELL = 22, DOT = 9, GX = 4, GY = 74, TOP = -3;
+const EMPTY = [12, 14, 22], TRACK = [0x2c, 0x30, 0x3a], HANDLE = [0x12, 0x14, 0x1a];
+const rgb = (c, k = 1) => `rgb(${c[0] * k | 0},${c[1] * k | 0},${c[2] * k | 0})`;
+const rowY = (r) => GY + Math.round((TOP + r) * CELL) + CELL / 2;  // ui::row_y: sheet row r's centre
+const sheetRow = (i) => (i + 1) * 2.5;                              // ui::sheet_row: 16 rows, 2.5 apart
+function disc(x, y, r, c, k = 1) {
+  g.fillStyle = rgb(c, k);
+  g.beginPath();
+  g.arc(OX + x * S, OY + y * S, r * S, 0, Math.PI * 2);
+  g.fill();
+}
+function pill(x0, x1, cy, c) {  // a line of dot thickness with round ends
+  g.fillStyle = rgb(c);
+  g.beginPath();
+  g.roundRect(OX + (x0 - DOT) * S, OY + (cy - DOT) * S, (x1 - x0 + 2 * DOT) * S, 2 * DOT * S, DOT * S);
+  g.fill();
+}
+function text(str, x, y, c, k = 1, px = 17) {
+  g.fillStyle = rgb(c, k);
+  g.font = `600 ${px * S}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(str, OX + x * S, OY + y * S);
+}
+const handle = (row, c0 = 7, c1 = 12) => pill(GX + c0 * CELL + 11, GX + c1 * CELL + 11, GY + row * CELL + 11, HANDLE);
+
+// The control drawer: volume (a wave), brightness, LED max brightness, battery, the three dots (or the value being
+// dragged), the handle on the bottom row
+function drawDrawer(vol, bri, led, bat, readout) {
+  const bx = GX + 2 * CELL;
+  disc(GX + 2 * CELL + 11, GY + TOP * CELL + 11, DOT, [255, 255, 255]);  // the status dot: all well
+  const cy = rowY(sheetRow(0)), xl = bx + Math.round(vol * 16) * CELL;
+  for (let x = 2; x <= 16 * CELL - 2; x += 2)
+    disc(bx + x, cy + Math.round(6 * Math.sin(x * Math.PI / CELL)), 3, bx + x < xl ? [0x4f, 0xa3, 0xff] : TRACK);
+  const bar = (i, v, c) => {
+    for (let x = 0; x < 16; x++) disc(bx + x * CELL + 11, rowY(sheetRow(i)), DOT, x < Math.round(v * 16) ? c : TRACK);
+  };
+  bar(1, bri, [0xff, 0xc2, 0x4a]);
+  bar(2, led, [0xbf, 0x7f, 0xff]);
+  const x0 = bx + 11, x1 = x0 + 15 * CELL;
+  pill(x0, x1, rowY(sheetRow(3)), TRACK);
+  pill(x0, x0 + bat * (x1 - x0), rowY(sheetRow(3)), [0x4c, 0xd9, 0x64]);
+  if (readout) text(readout, 224, rowY(sheetRow(4)), [0xe0, 0xe4, 0xec], 1, 22);
+  else for (let i = -1; i <= 1; i++) disc(224 + i * CELL, rowY(sheetRow(4)), DOT, [0x80, 0x86, 0x92]);
+  handle(TOP + 15);
+}
+
+// The gallery's 3x3 icons (toys::icon), animated by t; EMPTY where a dot is off
+const ICON_NAMES = ['Water', 'Sand', 'Marble', 'Dice', 'Life', 'Flashlight', 'Pomodoro', 'Timer', 'Snake'];
+const PIPS = [0, 0x010, 0x101, 0x111, 0x145, 0x155, 0x16D];  // dice faces: 3x3 spots, bit = row * 3 + col
+const bit = (rows, x, y) => rows[y] >> (2 - x) & 1;
+const RX = [0, 1, 2, 2, 2, 1, 0, 0], RY = [0, 0, 0, 1, 2, 2, 2, 1];
+const scale = (c, k) => c.map((v) => v * k);
+function icon(i, x, y, t) {
+  const blue = [0x4f, 0xa3, 0xff], green = [0x4c, 0xd9, 0x64], warm = [0xff, 0xf0, 0xc8], W = [255, 255, 255];
+  switch (i) {
+    case 0: {
+      const level = 1.7 + 0.9 * Math.sin(t * 2.5 + x * 1.1) + 0.3 * Math.sin(t * 5.1 - x * 2), depth = y + 1 - (3 - level);
+      if (depth < 0.3) return EMPTY;
+      if (depth < 1.1) return (t + x * 0.4) % 1.4 < 0.35 ? [0xd8, 0xee, 0xff] : blue;
+      return scale(blue, depth < 2.1 ? 0.85 : 0.65);
+    }
+    case 1: {
+      const F = [[2, 7, 7], [0, 7, 7], [0, 2, 7], [0, 0, 7], [2, 2, 7], [2, 7, 7]][Math.floor(t / 0.4) % 6];
+      return bit(F, x, y) ? scale([0xe0, 0xb0, 0x60], 0.8 + 0.2 * ((x + y) % 2)) : EMPTY;
+    }
+    case 2: {
+      const plus = Math.floor(t / 1.5) % 2 === 0, b = Math.floor(t * 3) % 8;
+      if (x === RX[b] && y === RY[b]) return W;
+      if (x === 1 && y === 1) return [30, 160, 80];
+      return (plus ? (x === 1) !== (y === 1) : x !== 1 && y !== 1) ? scale([80, 64, 150], 0.75 + 0.25 * ((x + y) % 2)) : EMPTY;
+    }
+    case 3: return PIPS[1 + Math.floor(t / 0.6) % 6] >> (y * 3 + x) & 1 ? W : EMPTY;
+    case 4: {
+      const F = [[2, 2, 2], [0, 7, 0], [6, 6, 0], [2, 1, 7], [2, 5, 2], [6, 5, 2]][Math.floor(t / 0.6) % 6];
+      return bit(F, x, y) ? green : EMPTY;
+    }
+    case 5:
+      if (y === 2) return x === 1 ? warm : EMPTY;
+      return scale(warm, (0.75 + 0.25 * Math.sin(t * 6 - (2 - y) * 0.8)) * (1 - (2 - y) * 0.15));
+    case 6: {
+      if (y === 0) return x === 1 ? green : EMPTY;
+      const k = Math.floor(t / 0.5) % 8;
+      return k === 7 ? [255, 200, 190] : scale([255, 69, 58], (y - 1) * 3 + x >= k ? 1 : 0.25);
+    }
+    case 7: {
+      const orange = [255, 136, 0], k = Math.floor(t / 0.45) % 5, ORDER = [1, 0, 2];
+      if (k === 4) return x !== 1 || y === 1 ? scale(orange, 0.6) : EMPTY;
+      if (y === 1) return x === 1 ? scale(orange, k < 3 && t % 0.45 < 0.25 ? 1 : 0.25) : EMPTY;
+      return scale(orange, (y === 0 ? ORDER[x] >= k : ORDER[x] < k) ? 1 : 0.25);
+    }
+    default: {
+      if (x === 1 && y === 1) return EMPTY;
+      const s = Math.floor(t / 0.18), head = s % 8, lap = Math.floor(s / 8), food = 2 + lap * 3 % 6;
+      const len = 2 + lap % 3 + (head >= food), at = RX.findIndex((v, j) => v === x && RY[j] === y), d = (head - at + 8) % 8;
+      return d === 0 ? W : d < len ? green : at === food && head < food ? [255, 69, 58] : EMPTY;
+    }
+  }
+}
+// The gallery (toys::draw_gallery): the recent toys in a dark box at the top, then the tiles three to a row, each
+// name under its icon for a while after it opens (names: 0 to 1), the handle on the top row
+function drawGallery(t, recent, names) {
+  const clip = GY + (TOP + 1) * CELL, tileX = (i) => 1 + 7 * (i % 3), tileY = (i) => 1 + 5 * Math.floor(i / 3);
+  const dot = (x, y, c) => { if (y - DOT >= clip && y + DOT < 368) disc(x, y, DOT, c); };
+  const row0 = recent.length ? 6 : 0;
+  if (recent.length) {
+    g.fillStyle = rgb(HANDLE);
+    g.beginPath();
+    g.roundRect(OX + GX * S, OY + GY * S, 20 * CELL * S, 5 * CELL * S, CELL * S);
+    g.fill();
+    recent.forEach((r, j) => {
+      for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) dot(GX + (tileX(j) + x) * CELL + 11, GY + (1 + y) * CELL + 11, icon(r, x, y, t));
+    });
+  }
+  ICON_NAMES.forEach((name, i) => {
+    for (let y = 0; y < 3; y++)
+      for (let x = 0; x < 3; x++) dot(GX + (tileX(i) + x) * CELL + 11, GY + (row0 + tileY(i) + y) * CELL + 11, icon(i, x, y, t));
+    const ny = GY + (row0 + tileY(i) + 4) * CELL;
+    if (names > 0 && ny + 12 < 368) text(name, GX + (tileX(i) + 1) * CELL + 11, ny, [0xa0, 0xa8, 0xb8], names, 15);
+  });
+  handle(TOP);
+}
+
+// The toys fill the screen with the 20 x 16 lattice from (15, 19), unlit dots dim (EMPTY)
+function lattice(color) {
+  for (let r = 0; r < 16; r++) for (let c = 0; c < 20; c++) disc(15 + c * CELL, 19 + r * CELL, DOT, color(c, r));
+}
+function drawDice(t, rolls) {  // toys::dice: a tap rolls it for 0.9 s, flipping slower and slower; [tap s, lands on]
+  let value = 6, jx = 0, jy = 0;
+  for (const [at, lands] of rolls) {
+    if (t < at) break;
+    const u = (t - at) / 0.9;
+    if (u >= 1) { value = lands; jx = jy = 0; continue; }
+    const k = Math.floor(Math.sqrt(u) * 9);  // flips so far
+    value = 1 + (k * 5 + lands) % 6;
+    jx = (k * 7 % 3) - 1; jy = (k * 5 % 3) - 1;
+  }
+  lattice((c, r) => {
+    const x = c - 4 - jx, y = r - 2 - jy;
+    if (x < 0 || x > 11 || y < 0 || y > 11 || ((x === 0 || x === 11) && (y === 0 || y === 11))) return EMPTY;
+    const px = x - 2, py = y - 2;
+    const pip = px >= 0 && py >= 0 && px % 3 < 2 && py % 3 < 2 && px < 8 && py < 8 && PIPS[value] >> (Math.floor(py / 3) * 3 + Math.floor(px / 3)) & 1;
+    return pip ? [250, 250, 250] : [58, 62, 84];
+  });
+}
+function drawWater(t) {  // toys::water, simplified: about 5 rows of water sloshing as it settles after opening
+  const slosh = 0.5 + 2.2 * Math.exp(-t * 0.6);
+  lattice((c, r) => {
+    const level = 5.5 + slosh * Math.sin(t * 2.1) * (c - 9.5) / 9.5 + 0.35 * Math.sin(t * 4.3 - c * 0.7);
+    const depth = level - (15 - r);
+    if (depth < 0.3) return EMPTY;
+    if (depth < 1.1) return (t * 0.8 + c * 0.37) % 1.6 < 0.3 ? [0xd8, 0xee, 0xff] : [0x4f, 0xa3, 0xff];
+    return scale([0x4f, 0xa3, 0xff], depth < 2.1 ? 0.85 : 0.65);
+  });
+}
+// A toy's back handle on the top row (dim): a dot and a line; swipe right to left from it to go back to the face
+function backHandle(since) {
+  const cy = GY + TOP * CELL + 11, x = (c) => GX + c * CELL + 11, k = 0.6;
+  pill(x(9), x(12), cy, scale(TRACK, k));
+  const sweep = since / 0.6;
+  if (sweep < 1) disc(x(12) - (x(12) - x(9)) * sweep, cy, DOT, scale([0xa0, 0xa8, 0xb8], k));
+  const flash = sweep >= 1 && since < 1.1 ? 1 - (since - 0.6) / 0.5 : 0;
+  disc(x(7), cy, DOT, [0x50 + 0xa0 * flash, 0x56 + 0xa0 * flash, 0x64 + 0x98 * flash].map((v) => v * k));
+}
+
+// The demo: [from s, to s, what]. Gestures are [from, to, x0, y0, x1, y1] in panel px; a tap has the same ends.
+const UI_LEN = 22;
+const GESTURES = [[1.0, 1.6, 300, 8, 300, 200], [2.4, 3.4, 48 + 0.35 * 352, 74, 48 + 0.8 * 352, 74],
+  [3.9, 4.6, 48 + 0.55 * 352, 129, 48 + 0.95 * 352, 129], [5.6, 6.0, 224, 300, 224, 110], [6.8, 7.2, 224, 360, 224, 170],
+  [8.4, 8.6, 59, 239, 59, 239], [9.6, 9.75, 224, 190, 224, 190], [11.2, 11.35, 224, 190, 224, 190],
+  [12.6, 13.0, 290, 19, 150, 19], [13.6, 14.0, 224, 360, 224, 170], [15.0, 15.2, 59, 261, 59, 261],
+  [20.2, 20.6, 290, 19, 150, 19]];
+const slideIn = (t, at) => { const u = THREE.MathUtils.clamp((t - at) / 0.3, 0, 1); return 1 - (1 - u) * (1 - u); };
+const lerpAt = (t, a, b, v0, v1) => v0 + (v1 - v0) * THREE.MathUtils.clamp((t - a) / (b - a), 0, 1);
+// Everything stays on the panel: its rounded corners (~56 px) included
+const clipPanel = () => { g.save(); g.beginPath(); g.roundRect(OX, OY, 448 * S, 368 * S, 56 * S); g.clip(); };
+function drawUI(t) {
+  const face = FACES.default;
+  let label = 'default';
+  const sheet = (k, dir, draw) => {  // a sheet sliding over the face: down from the top (-1) or up from the bottom (1)
+    if (k <= 0) return;
+    g.save();
+    g.translate(0, dir * (1 - k) * 368 * S);
+    g.fillStyle = '#000';
+    g.fillRect(OX, OY, 448 * S, 368 * S);
+    draw();
+    g.restore();
+  };
+  if (t >= 8.6 && t < 13) {
+    drawScreen(null, 1);
+    g.globalCompositeOperation = 'source-over';
+    clipPanel();
+    drawDice(t - 8.6, [[9.6 - 8.6, 4], [11.2 - 8.6, 2]]);
+    backHandle(t - 8.6);
+    if (t < 10.1) text('Dice', 224, 346, [0xa0, 0xa8, 0xb8]);
+    label = 'Dice \u00b7 tap to roll';
+  } else if (t >= 15.2 && t < 20.6) {
+    drawScreen(null, 1);
+    g.globalCompositeOperation = 'source-over';
+    clipPanel();
+    drawWater(t - 15.2);
+    backHandle(t - 15.2);
+    if (t < 16.7) text('Water', 224, 346, [0xa0, 0xa8, 0xb8]);
+    label = 'Water';
+  } else {
+    drawScreen(face ? face[Math.floor(t * 1000 / FRAME_MS) % face.length] : null, 1);
+    g.globalCompositeOperation = 'source-over';
+    clipPanel();
+    const drawer = t < 6 ? slideIn(t, 1.6) : 1 - slideIn(t, 6.0);
+    if (drawer > 0) {
+      const vol = lerpAt(t, 2.4, 3.4, 0.35, 0.8), bri = lerpAt(t, 3.9, 4.6, 0.55, 0.95);
+      const readout = t >= 3.9 && t < 6.1 ? `${Math.round(bri * 100)}%` : t >= 2.4 && t < 4.9 ? `${Math.round(vol * 100)}%` : '';
+      sheet(drawer, -1, () => drawDrawer(vol, bri, 0.7, 0.76, readout));
+      label = 'control drawer';
+    }
+    const first = t < 13;
+    const open = first ? 7.2 : 14.0, gallery = slideIn(t, open);
+    if (t >= open) {
+      const names = Math.min(1, (t - open) / 0.25) * THREE.MathUtils.clamp(1 - (t - open - 2) / 0.5, 0, 1);
+      sheet(gallery, 1, () => drawGallery(t, first ? [] : [3], names));
+      label = 'toys gallery';
+    }
+  }
+  for (const [a, b, x0, y0, x1, y1] of GESTURES) {  // the finger: a soft ring where it touches
+    if (t < a || t > b + 0.12) continue;
+    const u = ease(THREE.MathUtils.clamp((t - a) / (b - a), 0, 1)), fade = t > b ? 1 - (t - b) / 0.12 : 1;
+    const x = x0 + (x1 - x0) * u, y = y0 + (y1 - y0) * u;
+    g.fillStyle = `rgba(255, 255, 255, ${0.18 * fade})`;
+    g.beginPath(); g.arc(OX + x * S, OY + y * S, 26 * S, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = `rgba(255, 255, 255, ${0.5 * fade})`;
+    g.lineWidth = 2.5 * S;
+    g.stroke();
+  }
+  g.restore();
+  tex.needsUpdate = true;
+  return label;
+}
+
+// Labels on the parts in the exploded view: a name and a spec on a leader line from each part, drawn into the
+// picture (over everything, like the title card) so recordings have them. [part, anchor in 3MF mm, name, spec].
+// Labels button: on by default.
+const LABELS = [
+  ['sideR', [138.45, 10, -6.85], 'Magnets', ''],
+  ['module', [114, 18.65, -1.25], 'AMOLED module', '1.8 in, 448x368, touch'],
+  ['module', [106, 0, -4.6], 'ESP32-S3 board', 'speaker, mic, IMU, PMU'],
+  ['led', [114, 23.9, -7.6], 'WS2812B LED', '10 mm board, lights the roof'],
+  ['pins', [138.8, 2, -3.5], 'Alignment pins', 'PLA, 1.75 mm'],
+  ['magnets', [123, 23, -11.05], 'Magnets', ''],
+  ['felt', [96, -12, -16], 'Felt plugs', 'flush with the back'],
+];
+const labelCanvas = document.createElement('canvas');
+const lctx = labelCanvas.getContext('2d');
+const labelTex = new THREE.CanvasTexture(labelCanvas);
+labelTex.colorSpace = THREE.SRGBColorSpace;
+const labelMat = new THREE.MeshBasicMaterial({ map: labelTex, transparent: true, opacity: 0, depthTest: false, depthWrite: false });
+const labelMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), labelMat);
+overlay.add(labelMesh);
+let labelsOn = true, plate = null;
+const lv = new THREE.Vector3(), bufSize = new THREE.Vector2();
+function drawLabels() {
+  renderer.getDrawingBufferSize(bufSize);
+  if (labelCanvas.width !== bufSize.x || labelCanvas.height !== bufSize.y) {
+    labelCanvas.width = bufSize.x; labelCanvas.height = bufSize.y;
+  }
+  const W = labelCanvas.width, H = labelCanvas.height, u = H / 720;
+  lctx.clearRect(0, 0, W, H);
+  scene.updateMatrixWorld();
+  camera.updateMatrixWorld();
+  // Where each part is on screen, then the labels in two columns (left parts left, right parts right), each column
+  // stacked top to bottom so no two overlap, a leader line from the part to its label
+  const items = [];
+  for (const [who, at, name, spec] of LABELS) {
+    const obj = who === 'shell' ? shell : who === 'plate' ? plate : part[who];
+    if (!obj) continue;
+    obj.localToWorld(lv.set(...at)).project(camera);
+    if (lv.z > 1) continue;
+    items.push({ x: (lv.x + 1) / 2 * W, y: (1 - lv.y) / 2 * H, name, spec });
+  }
+  const gap = 46 * u, top = 70 * u, bottom = H - 90 * u;
+  for (const left of [true, false]) {
+    const col = items.filter((it) => (it.x < W / 2) === left).sort((p, q) => p.y - q.y);
+    let y = top - gap;
+    for (const it of col) y = it.ty = Math.max(it.y, y + gap);
+    const over = y - bottom;  // pushed off the bottom: move the column up
+    if (over > 0) for (const it of col) it.ty = Math.max(top, it.ty - over);
+    const cx = left ? W * 0.17 : W * 0.83;
+    for (const it of col) {
+      lctx.shadowColor = 'transparent';
+      lctx.strokeStyle = 'rgba(233, 234, 238, 0.5)';
+      lctx.lineWidth = 1.5 * u;
+      lctx.beginPath(); lctx.moveTo(it.x, it.y); lctx.lineTo(cx + (left ? 10 : -10) * u, it.ty); lctx.stroke();
+      lctx.fillStyle = '#6cc4ff';
+      lctx.beginPath(); lctx.arc(it.x, it.y, 3.5 * u, 0, Math.PI * 2); lctx.fill();
+      lctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+      lctx.shadowBlur = 8 * u;
+      lctx.textAlign = left ? 'right' : 'left';
+      lctx.fillStyle = '#ffffff';
+      lctx.font = `600 ${15 * u}px "Geist", system-ui, sans-serif`;
+      lctx.textBaseline = 'bottom';
+      lctx.fillText(it.name, cx, it.ty - 1 * u);
+      lctx.fillStyle = '#c3c7d1';
+      lctx.font = `400 ${11.5 * u}px "Geist Mono", ui-monospace, monospace`;
+      lctx.textBaseline = 'top';
+      lctx.fillText(it.spec, cx, it.ty + 3 * u);
+    }
+  }
+  lctx.shadowColor = 'transparent';
+  labelTex.needsUpdate = true;
+}
+let shown = '', last = 0;
+let uiStart = null;  // performance.now() when the UI demo started, or null
+let shell = null, openP = 0, openTarget = 0, shellOff = 0;  // the top shell; how far the exploded view has run (0 to 1)
+// The exploded view: how far each part moves along z (mm, + to the front) and when it starts (s); each takes PART_S.
+// Assembling runs it backwards, so the last part out is the first back in.
+// The side magnets go with the shell, and out of their walls into it (x).
+const EXPLODE = [['shell', 72, 0], ['sideL', 72, 0.05, 10], ['sideR', 72, 0.05, -10], ['module', 44, 0.12], ['led', 26, 0.24],
+  ['pins', 16, 0.33], ['magnets', 10, 0.42], ['screws', -12, 0.45], ['felt', -24, 0.5]];
+const PART_S = 0.6, EXPLODE_S = 0.5 + PART_S;  // tuning knobs: snappy
+// The showcase: a 40 s film of all of it. The lights come up on the boot logo with the title, a hero orbit through
+// faces with the LED glowing, X-ray, the exploded view (X-ray off half way so the parts show solid), back together,
+// in on the screen for the drawer, gallery and Dice, a spin with the LED, the title again. Camera keys as CAM.
+const SHOW_LEN = 51;
+const SHOW_CAM = [[0, [40, 25, 520], [0, 30, 0]], [4.5, [110, 60, 330], [0, 31, 0]], [9, [-60, 45, 300], [0, 31, 0]],
+  [11, [-120, 85, 330], [16, 31, 0]], [14.2, [-95, 70, 300], [18, 31, 0]],  // the magnet shot, the door on the right
+  [15.5, [200, 120, 260], [0, 31, 10]], [19, [315, 165, 215], [0, 31, 30]], [21.5, [250, 140, 260], [0, 31, 25]],
+  [23.5, [50, 14, 255], [0, 26, 0]], [30.5, [-40, 12, 245], [0, 26, 0]],  // the buttons, from low in front
+  [31.5, [60, 50, 320], [0, 31, 0]], [33, [14, 30, 185], [0, 24, 0]], [42, [10, 30, 175], [0, 24, 0]],
+  [44, [160, 90, 300], [0, 31, 0]], [47, [0, 45, 380], [0, 4, 0]], [51, [0, 47, 400], [0, 4, 0]]];  // device high, the title under it
+const SHOW_SCREEN = [[0, null, 0], [1.2, 'logo', 150], [4, 'default', FRAME_MS], [6.5, 'listening', FRAME_MS],
+  [8.5, 'happy', FRAME_MS], [10.5, 'heart', FRAME_MS], [12.1, 'cool', FRAME_MS], [23, 'default', FRAME_MS],
+  [25, 'muted', FRAME_MS], [26.75, 'unmuted', FRAME_MS], [28.7, 'default', FRAME_MS], [42.5, 'light_on', FRAME_MS],
+  [45, 'joy', FRAME_MS], [47.5, 'default', FRAME_MS]];
+const SHOW_UI = [32, 42.5, 0.8];  // the UI demo, from 0.8 s into it, between these times
+const SHOW_XRAY = [10, 19.8], SHOW_OPEN = [15.8, 21.6], SHOW_SPIN = [42.8, 46.8];
+let showStart = null;  // performance.now() when the showcase started, or null
+const fade = (t, a, b) => THREE.MathUtils.clamp((t - a) / (b - a), 0, 1);
+// The magnet shot (10-15.6 s, in X-ray): a steel door slides in on the right, the device jumps the last 4 mm onto
+// it with its side magnets (the fridge-door snap the IMU test listens for), field lines loop from the magnets
+// through the steel, then it lets go and the door slides away.
+const steelMat = new THREE.MeshStandardMaterial({ color: 0xc9ccd2, metalness: 0.9, roughness: 0.32, envMap: env, envMapIntensity: 0.9 });
+const door = new THREE.Mesh(new THREE.BoxGeometry(5, 110, 70), steelMat);
+door.position.y = 55;
+door.castShadow = door.receiveShadow = true;
+scene.add(door);
+const fieldMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x6cc4ff).multiplyScalar(2.5), transparent: true,
+  opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+const sparkMat = fieldMat.clone();
+sparkMat.color = new THREE.Color(0xcfeaff).multiplyScalar(4);
+const field = new THREE.Group(), sparks = [];
+for (let k = 0; k < 4; k++) {  // loops from the lower right magnet (y 17) through the steel to the upper (y 33)
+  const z = 0.95 + (k - 1.5) * 1.7, o = 1 + k * 1.3;  // device coordinates, as the world's with the device at 0
+  const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(26, 17, z), new THREE.Vector3(26.5 + o, 17 - o * 0.6, z),
+    new THREE.Vector3(27.1 + o, 25, z), new THREE.Vector3(26.5 + o, 33 + o * 0.6, z), new THREE.Vector3(26, 33, z)]);
+  field.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.22, 6), fieldMat));
+  for (let i = 0; i < 3; i++) {
+    const spark = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), sparkMat);
+    sparks.push([spark, curve, i / 3 + k * 0.17]);
+    field.add(spark);
+  }
+}
+device.add(field);
+function magnetShot(ts) {  // ts < 0: everything back as it was
+  const arrive = 1 - (1 - fade(ts, 10.2, 11.9)) ** 3, leave = fade(ts, 14.7, 15.6) ** 2;
+  door.position.x = 30.5 + 2.5 + (1 - arrive + leave) * 170;
+  door.visible = ts >= 10.1 && ts < 15.7;
+  if (ts >= 0) door.material = xray ? xrayMat : steelMat;  // in X-ray too, so the field lines show inside it
+  const hit = ts - 12.1;  // the jump ends here: a short recoil
+  let x = 4 * fade(ts, 11.95, 12.1) ** 2 - (hit > 0 ? 0.6 * Math.abs(Math.sin(hit * 30)) * Math.exp(-hit * 10) : 0);
+  device.position.x = x * (1 - ease(fade(ts, 14.5, 15.1)));
+  const k = fade(ts, 12.1, 12.5) * (1 - fade(ts, 14.2, 14.6));
+  fieldMat.opacity = k * (0.55 + 0.25 * Math.sin(ts * 8));
+  sparkMat.opacity = k;
+  for (const [spark, curve, at] of sparks) spark.position.copy(curve.getPointAt(((ts * 0.6 + at) % 1 + 1) % 1));
+  const flash = hit > 0 ? Math.exp(-hit * 6) : 0;  // the magnets light up as it lands
+  sideMagnetMat.emissive.setHex(0x4aa8ff).multiplyScalar(Math.max(k * 0.6, flash * 2));
+}
+magnetShot(-1);
+
+// The button shot (23.5-31.5 s): the device lifts and tips so its bottom faces the camera, and a fingertip presses
+// the flaps: PWR (x 128, under the right flap) twice, muting and unmuting the mic; BOOT (x 100) twice double,
+// opening and closing the toys gallery. A ring flashes at the flap on each press.
+const PRESSES = [[24.8, 14], [26.6, 14], [28.4, -14], [28.65, -14], [30.1, -14], [30.35, -14]];  // [s, device x]
+const SHOW_GALLERY = [28.75, 30.45];  // BOOT's double presses open and close it
+const finger = new THREE.Mesh(new THREE.CapsuleGeometry(5.5, 14, 8, 20), new THREE.MeshStandardMaterial({ color: 0xdcbca6, roughness: 0.65 }));
+const ring = new THREE.Mesh(new THREE.TorusGeometry(4, 0.35, 8, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({
+  color: new THREE.Color(0x6cc4ff).multiplyScalar(3), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+device.add(finger, ring);
+function buttonShot(ts) {  // ts < 0: put everything back
+  const lift = ease(fade(ts, 23.5, 24.4)) * (1 - ease(fade(ts, 30.8, 31.6)));
+  device.position.y = 18 * lift;
+  device.rotation.x = -0.5 * lift;  // the bottom tips towards the camera
+  contact.material.opacity = 1 - lift;
+  finger.visible = ts >= 24 && ts < 30.9;
+  const x = THREE.MathUtils.lerp(14, -14, ease(fade(ts, 27.4, 28.1)));
+  let tip = -4 - 40 * (1 - ease(fade(ts, 24, 24.6))) - 40 * ease(fade(ts, 30.5, 30.9)), flash = 0;
+  for (const [at] of PRESSES) {
+    const d = (ts - at) / 0.09;
+    tip += 4.8 * Math.exp(-d * d);  // down onto the flap and 0.8 mm in
+    if (ts >= at) flash = Math.max(flash, Math.exp(-(ts - at) * 5));
+  }
+  finger.position.set(x, tip - 12.5, 1.95);  // the device's bottom is y 0; the flaps 5.75 mm behind the front
+  const last = PRESSES.findLast(([at]) => ts >= at);
+  ring.position.set(last ? last[1] : 0, -0.3, 1.95);
+  ring.scale.setScalar(1 + 1.5 * (1 - flash));
+  ring.material.opacity = flash;
+}
+buttonShot(-1);
+function drawShowGallery(ts) {  // the gallery as BOOT opens and closes it, over the default face
+  const k = ease(fade(ts, SHOW_GALLERY[0], SHOW_GALLERY[0] + 0.3)) * (1 - ease(fade(ts, SHOW_GALLERY[1], SHOW_GALLERY[1] + 0.3)));
+  drawScreen(FACES.default ? FACES.default[Math.floor(ts * 1000 / FRAME_MS) % 2] : null, 1);
+  g.globalCompositeOperation = 'source-over';
+  clipPanel();
+  g.translate(0, (1 - k) * 368 * S);
+  g.fillStyle = '#000';
+  g.fillRect(OX, OY, 448 * S, 368 * S);
+  drawGallery(ts, [3], 1);
+  g.restore();
+  tex.needsUpdate = true;
+}
+let fly = null;  // a camera move to the view inside
+function flyTo(to, lookTo) {
+  const turn = device.rotation.y % (2 * Math.PI);
+  fly = { from: camera.position.clone(), to: new THREE.Vector3(...to), lookFrom: controls.target.clone(),
+    lookTo: new THREE.Vector3(...lookTo), turn: turn > Math.PI ? turn - 2 * Math.PI : turn, t0: performance.now() };
+}
+function frame(now) {
+  const elapsed = Math.max(0, (now - t0) / 1000);  // rAF's time can be a little older than a fresh t0
+  const t = recording && recording.len === LOOP ? Math.min(elapsed, LOOP - 0.001) : elapsed % LOOP;  // a recording ends on the last shot
+  const ts = showStart === null ? -1 : Math.min(SHOW_LEN, (performance.now() - showStart) / 1000);
+  if (showStart !== null && ts >= SHOW_LEN && !recording) {  // it ends on the default face, where the camera is
+    setShow(false);
+    picked = 'default'; pickedAt = performance.now(); $('face').value = 'default';
+    $('cta').hidden = false;  // the intro is over: on to building
+  }
+  let [face, n, b, ms, since] = showStart !== null ? screenAt(ts, SHOW_SCREEN) : screenAt(t);
+  const tu = showStart !== null ? (ts >= SHOW_UI[0] && ts < SHOW_UI[1] ? SHOW_UI[2] + ts - SHOW_UI[0] : -1)
+    : uiStart === null ? -1 : (performance.now() - uiStart) / 1000;
+  if (uiStart !== null && tu > UI_LEN && !recording) setUI(false);
+  if (showStart !== null && tu < 0 && ts >= SHOW_GALLERY[0] && ts < SHOW_GALLERY[1] + 0.3) {
+    drawShowGallery(ts);
+    $('faceLabel').textContent = 'toys gallery \u00b7 BOOT double press';
+    face = null;
+    shown = '';
+  } else if (tu >= 0) {
+    $('faceLabel').textContent = drawUI(Math.min(tu, UI_LEN));
+    $('swatch').style.background = $('swatch').style.boxShadow = '';
+    face = null;  // the LED is off in the menus and these toys
+    shown = '';
+  } else if (`${face}/${n}/${b.toFixed(3)}` !== shown) {
+    const id = `${face}/${n}/${b.toFixed(3)}`;
+    shown = id;
+    drawScreen(face ? FACES[face][n] : null, b);
+    const first = face && FACES[face][n];
+    $('swatch').style.background = $('swatch').style.boxShadow = '';
+    if (first && first[0] !== 255) {
+      const c = `rgb(${first[2]},${first[3]},${first[4]})`;
+      $('swatch').style.background = c;
+      $('swatch').style.boxShadow = `0 0 8px ${c}`;
+    }
+    const fx = face && LED_FX[face];
+    $('faceLabel').textContent = face ? `${face} \u00b7 frame ${n + 1}/${FACES[face].length} \u00b7 ${ms} ms \u00b7 LED ${fx || 'off'}` : 'screen off';
+  }
+  const dt = Math.min(0.1, Math.max(0, now - last) / 1000);
+  last = now;
+  openP = THREE.MathUtils.clamp(openP + (openTarget ? dt : -dt) / EXPLODE_S, 0, 1);
+  for (const [name, dz, at, dx = 0] of EXPLODE) {
+    const obj = name === 'shell' ? shell : part[name], u = ease(THREE.MathUtils.clamp((openP * EXPLODE_S - at) / PART_S, 0, 1));
+    if (obj) obj.position.set(dx * u, obj.position.y, dz * u);
+    // with the shell off, the LED's light no longer comes back through the plate
+    if (name === 'shell') { shellOff = u; backMat.userData.ledGain.value = 0.25 * (1 - u); }
+  }
+  if (showStart !== null) {
+    cameraAt(ts, SHOW_CAM, (u) => 1 - (1 - u) ** 4);  // each move lands fast, then settles
+    device.rotation.y = 2 * Math.PI * ease(fade(ts, SHOW_SPIN[0], SHOW_SPIN[1]));
+    magnetShot(ts);
+    buttonShot(ts);
+    const open = ts >= SHOW_OPEN[0] && ts < SHOW_OPEN[1], x = ts >= SHOW_XRAY[0] && ts < SHOW_XRAY[1];
+    if (open !== !!openTarget) explode(open);
+    if (x !== xray) setXray(x);
+  } else if (tour) {
+    cameraAt(t);
+    device.rotation.y = 2 * Math.PI * ease(THREE.MathUtils.clamp((t - SPIN[0]) / (SPIN[1] - SPIN[0]), 0, 1));
+  } else if (fly) {
+    const u = ease(THREE.MathUtils.clamp((performance.now() - fly.t0) / 800, 0, 1));
+    camera.position.lerpVectors(fly.from, fly.to, u);
+    controls.target.lerpVectors(fly.lookFrom, fly.lookTo, u);
+    camera.lookAt(controls.target);
+    device.rotation.y = fly.turn * (1 - u);
+    if (u === 1) fly = null;
+  } else {
+    controls.update();
+  }
+  if (recording) {
+    const s = Math.min(recording.len, (now - recording.start) / 1000);
+    $('rec').textContent = `Recording ${Math.floor(s)} / ${recording.len} s`;
+    if (s >= recording.len) recording.rec.stop();
+  }
+  const lk = showStart === null ? 1 : THREE.MathUtils.smoothstep(ts, 1.4, 3);  // the showcase opens in the dark
+  for (const [l, level] of LIGHTS) l.intensity = level * lk;
+  scene.environmentIntensity = 0.12 * lk;
+  if (showStart !== null) setCard(ts < 5 ? fade(ts, 0.6, 1.4) * (1 - fade(ts, 3, 3.8)) : fade(ts, SHOW_LEN - 3.5, SHOW_LEN - 2.5), ts < 5 ? 0.68 : -0.7);
+  setLed(face, since);
+  // once the parts are apart; not on phones, where the two columns would cover the parts (recordings are 1920 wide)
+  labelMat.opacity = labelsOn && (innerWidth >= 700 || recording) ? fade(openP, 0.8, 1) : 0;
+  if (labelMat.opacity > 0) drawLabels();
+  labelMesh.scale.set(camera.aspect, 1, 1);
+  overlayCam.left = -camera.aspect;
+  overlayCam.right = camera.aspect;
+  overlayCam.updateProjectionMatrix();
+  overlayPass.enabled = cardMat.opacity > 0 || labelMat.opacity > 0;
+  bokeh.uniforms.focus.value = camera.position.distanceTo(controls.target);
+  grade.uniforms.time.value = now / 1000;
+  if (heroInView || recording) composer.render();  // scrolled down to the guide: nothing to draw
+  requestAnimationFrame(frame);
+}
+
+// ── size: keep about 29° across (the Blender render's 70 mm lens) and fit tall screens ──
+function size(w, h) {
+  renderer.setSize(w, h, false);
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(14.4)) / Math.min(camera.aspect, 16 / 9)));
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', () => { if (!recording) size(innerWidth, innerHeight); });
+size(innerWidth, innerHeight);
+
+// ── controls ─────────────────────────────────────────────────────────────────
+function setTour(on) {
+  tour = on;
+  $('tour').setAttribute('aria-pressed', String(on));
+  if (on) { t0 = performance.now(); device.rotation.y = 0; fly = null; setOpen(false); openP = 0; setUI(false); setShow(false); }
+}
+function explode(on) {
+  openTarget = on ? 1 : 0;
+  $('open').setAttribute('aria-pressed', String(on));
+  $('open').textContent = on ? 'Assemble' : 'Explode';
+}
+function setOpen(on) {
+  if (on && showStart !== null) setShow(false);
+  explode(on);
+  if (on) { if (tour) setTour(false); flyTo([315, 165, 215], [0, 31, 30]); }
+}
+function setShow(on) {
+  if (on) { setTour(false); setUI(false); picked = ''; $('face').value = ''; fly = null; openP = 0; }
+  showStart = on ? performance.now() : null;
+  $('show').setAttribute('aria-pressed', String(on));
+  $('skip').hidden = !on;
+  if (on) $('cta').hidden = true;
+  explode(false);
+  setXray(false);
+  setCard(0, 0);
+  magnetShot(-1);
+  buttonShot(-1);
+  shown = '';
+}
+$('open').addEventListener('click', () => setOpen(!openTarget));
+$('show').addEventListener('click', () => setShow(showStart === null));
+// Skip intro: straight to the end, the face and the call to start building
+$('skip').addEventListener('click', () => {
+  setShow(false);
+  picked = 'default'; pickedAt = performance.now(); $('face').value = 'default';
+  flyTo([0, 47, 400], [0, 4, 0]);
+  $('cta').hidden = false;
+});
+$('replay').addEventListener('click', (e) => { e.preventDefault(); setShow(true); });
+let heroInView = true;
+new IntersectionObserver(([e]) => { heroInView = e.isIntersecting; }).observe($('intro'));
+// The UI demo: close in on the screen and play UI_SCRIPT once (drawer, gallery, Dice, Water), then back to the face
+function setUI(on) {
+  uiStart = on ? performance.now() : null;
+  $('ui').setAttribute('aria-pressed', String(on));
+  shown = '';
+  if (!on) return;
+  if (tour) setTour(false);
+  if (showStart !== null) setShow(false);
+  setOpen(false);
+  openP = 0;
+  picked = ''; $('face').value = '';
+  flyTo([14, 30, 185], [0, 24, 0]);
+}
+$('ui').addEventListener('click', () => setUI(uiStart === null));
+// X-ray: the case, back plate, bezel, pins and felt become glowing see-through outlines (brighter where a surface
+// turns away from the camera); the board and its parts, the magnets, the LED and the screen's dots stay solid
+const xrayMat = new THREE.ShaderMaterial({
+  uniforms: { color: { value: new THREE.Color(0x6cc4ff) } },
+  vertexShader: `varying vec3 vN, vV;
+    void main() {
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vN = normalMatrix * normal;
+      vV = -mv.xyz;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `uniform vec3 color; varying vec3 vN, vV;
+    void main() {
+      float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
+      gl_FragColor = vec4(color * (0.03 + 0.85 * pow(f, 3.0)), 1.0);  // soft enough that thin edges don't sparkle
+    }`,
+  transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+});
+let xray = false;
+function setXray(on) {
+  xray = on;
+  $('xray').setAttribute('aria-pressed', String(on));
+  for (const [mesh, mat] of xrayParts) { mesh.material = on ? xrayMat : mat; mesh.castShadow = !on; }
+  glassMat.transparent = on;
+  glassMat.opacity = on ? 0.35 : 1;
+  glassMat.depthWrite = !on;  // see-through glass mustn't hide the outlines behind it, by draw order
+  bokeh.enabled = !on;  // its depth pass would see the invisible outline surfaces
+  glassMat.needsUpdate = true;
+}
+$('xray').addEventListener('click', () => setXray(!xray));
+// The 3D controls and the face readout stay out of the intro: only a key, not shown anywhere, brings them back
+function toggleControls(on = $('bar').hidden) {
+  $('bar').hidden = !on;
+  $('info').hidden = !on;
+}
+addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() !== 'c' || e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, select, textarea')) return;
+  toggleControls();
+});
+
+// ── the guide ──────────────────────────────────────────────────────────────
+// Steps ticked off, kept in this browser only (a convenience: the page works without it)
+const stepBoxes = [...document.querySelectorAll('.done input')];
+let stepsDone = {};
+try { stepsDone = JSON.parse(localStorage.getItem('nabu-mini-steps') || '{}'); } catch {}
+function stepsUpdate() {
+  const n = stepBoxes.filter((b) => b.checked).length;
+  $('meter').style.width = `${n / stepBoxes.length * 100}%`;
+  $('stepCount').textContent = `${n} / ${stepBoxes.length} steps`;
+}
+for (const b of stepBoxes) {
+  b.checked = !!stepsDone[b.id];
+  b.addEventListener('change', () => {
+    stepsDone[b.id] = b.checked;
+    try { localStorage.setItem('nabu-mini-steps', JSON.stringify(stepsDone)); } catch {}
+    stepsUpdate();
+  });
+}
+stepsUpdate();
+for (const b of document.querySelectorAll('.copy')) {
+  b.addEventListener('click', () => {
+    const pre = b.previousElementSibling, select = () => {
+      const r = document.createRange(); r.selectNodeContents(pre);
+      getSelection().removeAllRanges(); getSelection().addRange(r);
+      b.textContent = 'Selected';
+    };
+    navigator.clipboard?.writeText(pre.textContent).then(() => { b.textContent = 'Copied'; }, select) ?? select();
+    setTimeout(() => { b.textContent = 'Copy'; }, 1800);
+  });
+}
+const chapterLinks = [...document.querySelectorAll('.gnav a')];
+const chapterSeen = new IntersectionObserver((entries) => {
+  for (const e of entries) if (e.isIntersecting)
+    for (const a of chapterLinks) a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id);
+}, { rootMargin: '-45% 0px -50% 0px' });
+for (const a of chapterLinks) { const sec = document.querySelector(a.getAttribute('href')); if (sec) chapterSeen.observe(sec); }
+// The faces gallery: each face's first frame from led_faces.h, on its 20x10 dots
+const GALLERY = ['default', 'listening', 'thinking', 'talking', 'happy', 'grin', 'heart', 'wink', 'surprised', 'sad',
+  'confused', 'sleeping', 'muted', 'light_on', 'weather', 'timer_done'];
+function drawFaceGallery() {
+  const grid = $('faceGrid');
+  grid.textContent = '';
+  for (const name of GALLERY.filter((n) => FACES[n])) {
+    const card = document.createElement('div'), c = document.createElement('canvas'), label = document.createElement('span');
+    card.className = 'face-card';
+    c.width = 440; c.height = 220;
+    const x2 = c.getContext('2d'), lit = {};
+    const f = FACES[name][0];
+    for (let i = 0; i + 4 < f.length && f[i] !== 255; i += 5) lit[f[i] + ',' + f[i + 1]] = `rgb(${f[i + 2]},${f[i + 3]},${f[i + 4]})`;
+    for (let y = 0; y < 10; y++) for (let x = 0; x < 20; x++) {
+      const col = lit[x + ',' + y];
+      x2.fillStyle = col || '#16181e';
+      x2.shadowColor = col || 'transparent';
+      x2.shadowBlur = col ? 10 : 0;
+      x2.beginPath(); x2.arc(11 + x * 22, 11 + y * 22, 8, 0, Math.PI * 2); x2.fill();
+    }
+    c.setAttribute('role', 'img');
+    c.setAttribute('aria-label', `The ${name} face`);
+    label.textContent = name;
+    card.append(c, label);
+    grid.append(card);
+  }
+}
+$('labels').addEventListener('click', () => { labelsOn = !labelsOn; $('labels').setAttribute('aria-pressed', String(labelsOn)); });
+controls.addEventListener('start', () => {
+  fly = null;
+  if (tour && !recording) setTour(false);
+  if (showStart !== null && !recording) setShow(false);
+});
+$('tour').addEventListener('click', () => setTour(true));
+$('face').addEventListener('change', (e) => { picked = e.target.value; pickedAt = performance.now(); shown = ''; });
+if (reduceMotion) { setTour(false); cameraAt(3.4); }
+
+// Record: one tour at 1920x1080 from the canvas, saved as a video file.
+const MIME = typeof MediaRecorder === 'undefined' ? null
+  : ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
+let downloads = null;
+async function setUpRecording() {
+  if (!MIME || !canvas.captureStream) return;
+  if (window.claude) {
+    downloads = await window.claude.use('downloads');  // inside the viewer the page can't download by itself
+    if (!downloads) return;
+  }
+  $('rec').hidden = false;
+}
+async function save(blob, filename) {
+  if (downloads) {
+    try { await downloads.save({ filename, data: blob }); } catch (e) {
+      if (e?.code !== 'declined') note(`The video could not be saved (${e?.code || 'error'}).`);
+    }
+    return;
+  }
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: filename });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+$('rec').addEventListener('click', () => {
+  if (recording) return;
+  renderer.setPixelRatio(1);  // a 1920x1080 video, not 2x that on a Retina screen
+  size(1920, 1080);
+  picked = ''; $('face').value = '';
+  // record what's playing, from its start: the showcase, the UI demo, or the tour
+  const kind = showStart !== null ? 'showcase' : uiStart !== null ? 'ui' : 'tour';
+  if (kind === 'showcase') setShow(true); else if (kind === 'ui') setUI(true); else setTour(true);
+  controls.enabled = false;
+  const chunks = [];
+  const rec = new MediaRecorder(canvas.captureStream(30), { mimeType: MIME, videoBitsPerSecond: 16e6 });
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  rec.onstop = async () => {
+    recording = null;
+    controls.enabled = true;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    size(innerWidth, innerHeight);
+    $('rec').classList.remove('on');
+    $('rec').textContent = 'Saving';
+    $('rec').disabled = true;
+    await save(new Blob(chunks, { type: MIME }), `nabu-mini-${kind}.${MIME.startsWith('video/mp4') ? 'mp4' : 'webm'}`);
+    $('rec').textContent = 'Record video';
+    $('rec').disabled = false;
+  };
+  recording = { rec, start: performance.now(), len: kind === 'showcase' ? SHOW_LEN : kind === 'ui' ? UI_LEN : LOOP };
+  $('rec').classList.add('on');
+  rec.start(1000);
+});
+
+function note(text) {
+  $('note').hidden = !text;
+  $('note').textContent = text || '';
+}
+
+// ── load ─────────────────────────────────────────────────────────────────────
+// A .3mf is a zip of 3D/3dmodel.model; the published copy is that model alone, since artifacts don't serve zips.
+// ponytail: plain meshes only (no components, no build transforms), which is what these exports are
+async function loadPart(url, mat) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  const xml = bytes[0] === 0x50 && bytes[1] === 0x4b ? strFromU8(unzipSync(bytes)['3D/3dmodel.model']) : new TextDecoder().decode(bytes);
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const pos = [], idx = [];
+  for (const v of doc.getElementsByTagName('vertex')) pos.push(+v.getAttribute('x'), +v.getAttribute('y'), +v.getAttribute('z'));
+  for (const t of doc.getElementsByTagName('triangle')) idx.push(+t.getAttribute('v1'), +t.getAttribute('v2'), +t.getAttribute('v3'));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  const mesh = new THREE.Mesh(toCreasedNormals(geo, THREE.MathUtils.degToRad(35)), mat);
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
+}
+
+requestAnimationFrame(frame);
+try {
+  const [src, top, bottom] = await Promise.all([
+    fetch('led_faces.h').then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); }),
+    loadPart('print/top.3mf', caseMat),
+    loadPart('print/bottom.3mf', backMat),
+  ]);
+  parseFaces(src);
+  drawFaceGallery();
+  model.add(top, bottom);
+  shell = top;
+  plate = bottom;
+  xrayParts.push([top, caseMat], [bottom, backMat]);
+  if (xray) setXray(true);
+  // Stand it on the floor, centred: bottom edge at y = 0, the middle of its width and depth at the origin
+  const box = new THREE.Box3().setFromObject(model);
+  const c = box.getCenter(new THREE.Vector3());
+  model.position.set(-c.x, -box.min.y, -c.z);
+  const sel = $('face');
+  for (const name of Object.keys(FACES).sort()) sel.add(new Option(`${name} (${FACES[name].length})`, name));
+  t0 = performance.now();
+  setUpRecording();
+  if (reduceMotion) $('cta').hidden = false; else setShow(true);  // the page opens with the intro
+} catch (e) {
+  note(location.protocol === 'file:'
+    ? 'Open this page through a web server: run python3 -m http.server 8765 in the repo, then open localhost:8765/demo.html.'
+    : `The case or the faces did not load (${e.message || e}).`);
+}
+</script>
