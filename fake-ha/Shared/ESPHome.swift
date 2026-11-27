@@ -9,6 +9,9 @@ enum Msg {
   static let helloRequest = 1, helloResponse = 2, disconnectRequest = 5, disconnectResponse = 6
   static let pingRequest = 7, pingResponse = 8, listEntities = 11, subscribeStates = 20
   static let getTimeRequest = 36, getTimeResponse = 37, listEntitiesService = 41, executeService = 42
+  static let listEntitiesSwitch = 17, switchState = 26, switchCommand = 33, listEntitiesButton = 61, buttonCommand = 62
+  static let listEntitiesDone = 19
+  static let subscribeHomeassistantServices = 34, homeassistantAction = 35  // the device's HA actions and events
   static let subscribeVoiceAssistant = 89, voiceAssistantRequest = 90, voiceAssistantResponse = 91
   static let voiceAssistantEvent = 92, voiceAssistantAudio = 106
 }

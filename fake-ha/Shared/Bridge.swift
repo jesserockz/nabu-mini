@@ -8,6 +8,10 @@ import Network
   @Published private(set) var status = "Stopped"
   @Published private(set) var log: [String] = []
   @Published private(set) var running = false
+  @Published private(set) var connected = false
+  /// What the device reports about itself, so the Controls tab always matches the firmware.
+  @Published private(set) var switches: [DeviceEntity] = []
+  @Published private(set) var buttons: [DeviceEntity] = []
 
   var deviceHost = "", deviceKey = "", haURL = "", haToken = ""
 
@@ -22,7 +26,7 @@ import Network
   private var audioBytes = 0
   private var remote: Task<Void, Never>?
   /// The device's API actions (display_face…): key and (argument name, ServiceArgType) in order.
-  private var services: [String: (key: UInt32, args: [(String, UInt64)])] = [:]
+  @Published private(set) var services: [String: (key: UInt32, args: [(String, UInt64)])] = [:]
 
   init() { files.onServe = { [weak self] n in self?.note("Device: fetched the reply (\(n / 1024) KB)") } }
 
@@ -68,13 +72,17 @@ import Network
         var sub = PB()
         sub.uint(1, 1); sub.uint(2, 1)  // subscribe, audio over the API
         c.send(Msg.subscribeVoiceAssistant, sub.data)
+        c.send(Msg.subscribeHomeassistantServices)  // for the walkie-talkie's event
         self.status = "Connected to \(c.deviceName)"
+        self.connected = true
         self.note("Device: encrypted session up with \(c.deviceName), subscribing to voice")
       }
       c.onMessage = { [weak self] type, payload in self?.onDevice(type, payload) }
       c.onClose = { [weak self] why in
         guard let self else { return }
         self.note("Device: \(why)")
+        self.connected = false
+        self.services = [:]; self.switches = []; self.buttons = []
         self.run?.cancel(); self.ws?.cancel()
         self.status = self.running ? "Reconnecting…" : "Stopped"
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MainActor.assumeIsolated { self.connect() } }
@@ -102,6 +110,17 @@ import Network
         return (af.blobs[1].map { String(decoding: $0, as: UTF8.self) } ?? "", af.ints[2] ?? 3)
       }
       services[name] = (key, args)
+    case Msg.listEntitiesSwitch, Msg.listEntitiesButton:
+      let f = PB.parse(p)
+      // disabled_by_default is field 7 on switches, 6 on buttons; such entities are hidden in HA too
+      guard let key = f.fixed32[2], f.ints[type == Msg.listEntitiesSwitch ? 7 : 6] != 1 else { break }
+      let e = DeviceEntity(key: key, name: f.blobs[3].map { String(decoding: $0, as: UTF8.self) } ?? "?")
+      if type == Msg.listEntitiesSwitch { switches.append(e) } else { buttons.append(e) }
+    case Msg.listEntitiesDone:
+      note("Device: \(services.count) actions, \(switches.count) modes, \(buttons.count) buttons")
+    case Msg.switchState:
+      let f = PB.parse(p)
+      if let key = f.fixed32[1], let i = switches.firstIndex(where: { $0.key == key }) { switches[i].on = f.ints[2] == 1 }
     case Msg.pingRequest:
       esp?.send(Msg.pingResponse)  // not logged: once a minute it buries everything else
     case Msg.getTimeRequest:
@@ -120,6 +139,15 @@ import Network
       } else {
         note("Device: run stopped")
         endAudio()
+      }
+    case Msg.homeassistantAction:  // only the walkie's event is needed; the rest are for automations in HA
+      let f = PB.parse(p)
+      let str = { (d: Data?) in d.map { String(decoding: $0, as: UTF8.self) } ?? "" }
+      var data = [String: String]()
+      for kv in f.repeated[2] ?? [] { let m = PB.parse(kv); data[str(m.blobs[1])] = str(m.blobs[2]) }
+      if f.ints[5] == 1, str(f.blobs[1]) == "esphome.nabu_mini_walkie", let url = data["url"] {
+        if data["ha"] == "1" { note("Walkie: HA got the event from the device and plays the clip itself") }
+        else { Task { await walkie(url) } }  // no flag: older firmware, relay anyway
       }
     case Msg.voiceAssistantAudio:
       let f = PB.parse(p)
@@ -182,6 +210,55 @@ import Network
     return ws
   }
 
+  // MARK: Walkie-talkie
+
+  /// The device's walkie clip (BOOT held, walkie.h) for HA's walkie automation, which plays it on another speaker.
+  /// Only when HA didn't get the event itself (the device says so in `ha`): away (the phone's hotspot) HA can't
+  /// reach the device, so the clip goes up to HA's local media and the event is fired in HA with that media id as the url.
+  private func walkie(_ deviceURL: String) async {
+    do {
+      guard let src = URL(string: deviceURL) else { return }
+      let (clip, _) = try await URLSession.shared.data(from: src)
+      note("Walkie: \(clip.count / 1024) KB clip from the device, uploading to HA")
+      let id = try await uploadToHA(clip, name: "nabu_mini_walkie.wav")
+      let ws = try await openHA()
+      defer { ws.cancel() }
+      try await send(ws, ["id": 1, "type": "fire_event", "event_type": "esphome.nabu_mini_walkie",
+                          "event_data": ["url": id]])
+      let r = try await receive(ws)
+      guard r["success"] as? Bool == true else { throw NoiseError(description: "HA refused the event: \(r)") }
+      note("Walkie: sent to HA as \(id)")
+    } catch {
+      note("Walkie failed: \(error)")
+    }
+  }
+
+  /// Uploads a file to HA's local media (Media > My media; needs an admin token) and returns its media id.
+  private func uploadToHA(_ file: Data, name: String) async throws -> String {
+    var r = try haRequest("api/media_source/local_source/upload")
+    r.httpMethod = "POST"
+    let b = "nabu-\(UUID().uuidString)"
+    r.setValue("multipart/form-data; boundary=\(b)", forHTTPHeaderField: "Content-Type")
+    var body = Data("--\(b)\r\nContent-Disposition: form-data; name=\"media_content_id\"\r\n\r\n".utf8)
+    body += Data("media-source://media_source/local/.\r\n--\(b)\r\n".utf8)
+    body += Data("Content-Disposition: form-data; name=\"file\"; filename=\"\(name)\"\r\nContent-Type: audio/wav\r\n\r\n".utf8)
+    body += file + Data("\r\n--\(b)--\r\n".utf8)
+    let (d, resp) = try await URLSession.shared.upload(for: r, from: body)
+    let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+    guard code == 200, let id = (try? JSONSerialization.jsonObject(with: d) as? [String: Any])?["media_content_id"] as? String
+    else { throw NoiseError(description: "HA media upload failed (\(code), admin token?): \(String(decoding: d, as: UTF8.self))") }
+    return id.replacingOccurrences(of: "/./", with: "/")  // HA answers local/./name for the media root
+  }
+
+  private func haRequest(_ path: String) throws -> URLRequest {
+    guard let base = URL(string: haURL.trimmingCharacters(in: .whitespaces)), base.host != nil else {
+      throw NoiseError(description: "Home Assistant URL is not set")
+    }
+    var r = URLRequest(url: base.appending(path: path))
+    r.setValue("Bearer \(haToken.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization")
+    return r
+  }
+
   // MARK: Dashboard buttons
 
   /// The Nabu dashboard's buttons run script.nabu_mini_action, which fires `nabu_mini_remote` while HA can't
@@ -207,8 +284,20 @@ import Network
     }
   }
 
-  private func runAction(_ name: String, _ args: [String: Any]) {
-    guard let s = services[name] else { return note("Dashboard: device has no action \"\(name)\"") }
+  func setSwitch(_ e: DeviceEntity, _ on: Bool) {
+    var m = PB(); m.fixed32(1, e.key); m.uint(2, on ? 1 : 0)
+    note("Controls: \(e.name) \(on ? "on" : "off")")
+    esp?.send(Msg.switchCommand, m.data)
+  }
+
+  func press(_ e: DeviceEntity) {
+    var m = PB(); m.fixed32(1, e.key)
+    note("Controls: \(e.name)")
+    esp?.send(Msg.buttonCommand, m.data)
+  }
+
+  func runAction(_ name: String, _ args: [String: Any] = [:]) {
+    guard let s = services[name] else { return note("Device has no action \"\(name)\"") }
     var m = PB()
     m.fixed32(1, s.key)
     for (argName, type) in s.args {
@@ -225,7 +314,7 @@ import Network
       }
       m.bytes(2, a.data)
     }
-    note("Dashboard: \(name) \(args.isEmpty ? "" : "\(args)")")
+    note("Action: \(name) \(args.isEmpty ? "" : "\(args)")")
     esp?.send(Msg.executeService, m.data)
   }
 
@@ -364,4 +453,18 @@ import Network
       }
     }
   }
+}
+
+struct DeviceEntity: Identifiable {
+  let key: UInt32
+  let name: String
+  var on = false
+  var id: UInt32 { key }
+}
+
+/// One of the device's LED faces (see gen_faces.py): a thumbnail frame as x, y, r, g, b runs.
+struct DeviceFace {
+  let name: String
+  let frames: Int
+  let pixels: [UInt8]
 }
