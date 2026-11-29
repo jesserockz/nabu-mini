@@ -32,7 +32,7 @@
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
   body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--display); overflow-x: hidden; }
   .hero { position: relative; height: 100vh; height: 100svh; overflow: hidden; }
-  #stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; touch-action: pan-y; outline: none; }
+  #stage { background: #050505; position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; touch-action: pan-y; outline: none; }
   .hud {
     position: absolute; inset: 0; pointer-events: none;
     display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
@@ -443,6 +443,7 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 
 const $ = (id) => document.getElementById(id);
 const FRAME_MS = 300;  // Face Frame Speed, the firmware's default; the boot logo runs at 150 ms a frame like on the device
@@ -459,8 +460,11 @@ const SPIN = [15.2, 19.6];
 
 // ── stage ────────────────────────────────────────────────────────────────────
 const canvas = $('stage');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({ canvas });  // only the last full-screen pass draws to the canvas: MSAA there buys nothing
+// 1.5x at most: on a 2x screen, under the grain and bokeh, it looks the same at half the pixels; frame() steps it
+// down further on a device that can't hold ~45 fps
+let dpr = Math.min(devicePixelRatio, 1.5), ready = false;  // ready: the case is loaded, nothing is drawn before
+renderer.setPixelRatio(dpr);
 renderer.toneMapping = THREE.NeutralToneMapping;  // keeps the dots' colours; ACES bleaches bright ones toward white
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -508,12 +512,15 @@ scene.add(rim, rim.target, fill);
 const LIGHTS = [[key, key.intensity], [rim, rim.intensity], [fill, fill.intensity]];  // their levels, for the showcase's fade-in
 
 // The lens: depth of field (focus follows the camera), bloom on the dots and highlights, then a vignette and grain
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+// No MSAA in the composer's buffers (every pass would pay for it, it halved the frame rate): SMAA once at the end
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }));
 composer.addPass(new RenderPass(scene, camera));
 const bokeh = new BokehPass(scene, camera, { focus: 330, aperture: 0.00003, maxblur: 0.008 });
 composer.addPass(bokeh);
 composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.25, 0.3, 0.9));
 composer.addPass(new OutputPass());
+const smaa = new SMAAPass(1, 1);  // on the tone-mapped image, before the title, labels and grain
+composer.addPass(smaa);
 // The showcase's title card, drawn over the finished image (after tone mapping, before the grain) so recordings
 // have it: an orthographic overlay with one textured plane
 const cardCanvas = document.createElement('canvas');
@@ -1275,7 +1282,7 @@ labelTex.colorSpace = THREE.SRGBColorSpace;
 const labelMat = new THREE.MeshBasicMaterial({ map: labelTex, transparent: true, opacity: 0, depthTest: false, depthWrite: false });
 const labelMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), labelMat);
 overlay.add(labelMesh);
-let labelsOn = true, plate = null;
+let labelsOn = true, plate = null, labelsAt = '';
 const lv = new THREE.Vector3(), bufSize = new THREE.Vector2();
 function drawLabels() {
   renderer.getDrawingBufferSize(bufSize);
@@ -1283,7 +1290,6 @@ function drawLabels() {
     labelCanvas.width = bufSize.x; labelCanvas.height = bufSize.y;
   }
   const W = labelCanvas.width, H = labelCanvas.height, u = H / 720;
-  lctx.clearRect(0, 0, W, H);
   scene.updateMatrixWorld();
   camera.updateMatrixWorld();
   // Where each part is on screen, then the labels in two columns (left parts left, right parts right), each column
@@ -1296,6 +1302,10 @@ function drawLabels() {
     if (lv.z > 1) continue;
     items.push({ x: (lv.x + 1) / 2 * W, y: (1 - lv.y) / 2 * H, name, spec });
   }
+  const at = `${W}x${H} ` + items.map((it) => `${it.x.toFixed(1)},${it.y.toFixed(1)}`).join(' ');
+  if (at === labelsAt) return;  // nothing moved: keep last frame's texture
+  labelsAt = at;
+  lctx.clearRect(0, 0, W, H);
   const gap = 46 * u, top = 70 * u, bottom = H - 90 * u;
   for (const left of [true, false]) {
     const col = items.filter((it) => (it.x < W / 2) === left).sort((p, q) => p.y - q.y);
@@ -1327,7 +1337,7 @@ function drawLabels() {
   lctx.shadowColor = 'transparent';
   labelTex.needsUpdate = true;
 }
-let shown = '', last = 0;
+let shown = '', last = 0, slow = { n: 0, s: 0 };
 let uiStart = null;  // performance.now() when the UI demo started, or null
 let shell = null, openP = 0, openTarget = 0, shellOff = 0;  // the top shell; how far the exploded view has run (0 to 1)
 // The exploded view: how far each part moves along z (mm, + to the front) and when it starts (s); each takes PART_S.
@@ -1530,7 +1540,15 @@ function frame(now) {
   overlayPass.enabled = cardMat.opacity > 0 || labelMat.opacity > 0;
   bokeh.uniforms.focus.value = camera.position.distanceTo(controls.target);
   grade.uniforms.time.value = now / 1000;
-  if (heroInView || recording) composer.render();  // scrolled down to the guide: nothing to draw
+  if (ready && (heroInView || recording)) {  // scrolled down to the guide: nothing to draw
+    composer.render();
+    // ponytail: one-way resolution step-down, every 60 frames slower than ~45 fps; a phone that recovers stays soft
+    slow.s += dt;
+    if (!recording && ++slow.n === 60) {
+      if (slow.s / 60 > 1 / 45 && dpr > 1) { dpr = Math.max(1, dpr - 0.25); renderer.setPixelRatio(dpr); size(innerWidth, innerHeight); }
+      slow.n = slow.s = 0;
+    }
+  }
   requestAnimationFrame(frame);
 }
 
@@ -1752,7 +1770,7 @@ $('rec').addEventListener('click', () => {
   rec.onstop = async () => {
     recording = null;
     controls.enabled = true;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setPixelRatio(dpr);
     size(innerWidth, innerHeight);
     $('rec').classList.remove('on');
     $('rec').textContent = 'Saving';
@@ -1791,6 +1809,27 @@ async function loadPart(url, mat) {
   return mesh;
 }
 
+// ── ?bench: time each intro frame (the render forced to finish), log per-segment medians when it ends ──
+if (new URLSearchParams(location.search).has('bench')) {
+  const gl = renderer.getContext(), px = new Uint8Array(4), rows = [], render = composer.render.bind(composer);
+  renderer.info.autoReset = false;
+  window.nabu = { THREE, renderer, composer, scene, floor, key, size, render, gl, px, smaa, bokeh };  // for poking at it from the console
+  composer.render = () => {
+    const a = performance.now();
+    renderer.info.reset();
+    render();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);  // waits for the GPU
+    if (showStart !== null) rows.push({ ts: (a - showStart) / 1000, js: a - last, gpu: performance.now() - a, calls: renderer.info.render.calls, tris: renderer.info.render.triangles });
+    else if (rows.length && !window.bench) {
+      const med = (v) => v.sort((x, y) => x - y)[v.length >> 1], p95 = (v) => v.sort((x, y) => x - y)[Math.floor(v.length * 0.95)];
+      const seg = (name, from, to) => { const r = rows.filter((o) => o.ts >= from && o.ts < to);
+        return { name, frames: r.length, fps: +(r.length / (to - from)).toFixed(1), js: +med(r.map((o) => o.js)).toFixed(2), gpu: +med(r.map((o) => o.gpu)).toFixed(2), gpu95: +p95(r.map((o) => o.gpu)).toFixed(2), calls: med(r.map((o) => o.calls)), tris: med(r.map((o) => o.tris)) }; };
+      window.bench = { buffer: `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`, segments: [seg('all', 0, SHOW_LEN), seg('front', 2, 10), seg('xray', 10, 15.8), seg('explode', 16.5, 21.6), seg('gallery', 28.75, 30.5), seg('ui', 32, 42.5), seg('spin', 42.8, 46.8)] };
+      console.table(window.bench.segments);
+    }
+  };
+}
+
 requestAnimationFrame(frame);
 try {
   const [src, top, bottom] = await Promise.all([
@@ -1812,6 +1851,7 @@ try {
   const sel = $('face');
   for (const name of Object.keys(FACES).sort()) sel.add(new Option(`${name} (${FACES[name].length})`, name));
   t0 = performance.now();
+  ready = true;
   setUpRecording();
   if (reduceMotion) $('cta').hidden = false; else setShow(true);  // the page opens with the intro
 } catch (e) {
