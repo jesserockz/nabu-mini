@@ -491,6 +491,7 @@ controls.target.set(0, 31, 0);
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000),
   new THREE.MeshPhysicalMaterial({ color: 0x1a1a1a, roughness: 0.85, specularIntensity: 0.25 }));
 floor.rotation.x = -Math.PI / 2;
+floor.position.y = -0.1;  // just under the case's and the door's bottom faces, or they flicker against it (X-ray shows them)
 floor.receiveShadow = true;
 scene.add(floor);
 
@@ -582,7 +583,8 @@ device.add(model);
 scene.add(device);
 
 // Contact shadow: the case's footprint (53 x 16.4 mm), blurred, darkening the floor right under it; the key light's
-// shadow falls behind it and is too coarse for that. A child of the device, so it turns with it.
+// shadow falls behind it and is too coarse for that. It stays flat on the floor, following the device's x, z and turn
+// (not its tilt: tipped in the button shot, its far edge cut through the floor).
 function contactShadow() {
   const PX = 6, W = 110, D = 70;  // canvas px per mm; the patch of floor in mm
   const c = document.createElement('canvas');
@@ -605,7 +607,8 @@ function contactShadow() {
   return mesh;
 }
 const contact = contactShadow();
-device.add(contact);
+contact.rotation.order = 'YXZ';  // laid flat, then turned with the device
+scene.add(contact);
 contact.renderOrder = -1;  // under everything see-through
 
 // The LED in the attic shines through the PLA: an emission that falls off with distance from it, added to the case
@@ -758,8 +761,8 @@ const silk = (str, x, y, mm) => {
 };
 silk('ESP32-S3-Touch-AMOLED-1.8', 112, -4.8, 1.5);
 silk('V2', 133, 1, 1.4);
-silk('BOOT', 100, -14.3, 1.1);
-silk('PWR', 128, -11.6, 1.1);
+silk('PWR', 100, -14.3, 1.1);  // seen from the front: PWR on the left, BOOT on the right
+silk('BOOT', 128, -11.6, 1.1);
 const boardTex = new THREE.CanvasTexture(board);
 boardTex.colorSpace = THREE.SRGBColorSpace;
 boardTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -1407,9 +1410,9 @@ function magnetShot(ts) {  // ts < 0: everything back as it was
 magnetShot(-1);
 
 // The button shot (23.5-31.5 s): the device lifts and tips so its bottom faces the camera, and a fingertip presses
-// the flaps: PWR (x 128, under the right flap) twice, muting and unmuting the mic; BOOT (x 100) twice double,
+// the flaps: PWR (x 100, under the left flap seen from the front) twice, muting and unmuting the mic; BOOT (x 128) twice double,
 // opening and closing the toys gallery. A ring flashes at the flap on each press.
-const PRESSES = [[24.8, 14], [26.6, 14], [28.4, -14], [28.65, -14], [30.1, -14], [30.35, -14]];  // [s, device x]
+const PRESSES = [[24.8, -14], [26.6, -14], [28.4, 14], [28.65, 14], [30.1, 14], [30.35, 14]];  // [s, device x]
 const SHOW_GALLERY = [28.75, 30.45];  // BOOT's double presses open and close it
 const finger = new THREE.Mesh(new THREE.CapsuleGeometry(5.5, 14, 8, 20), new THREE.MeshStandardMaterial({ color: 0xdcbca6, roughness: 0.65 }));
 const ring = new THREE.Mesh(new THREE.TorusGeometry(4, 0.35, 8, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({
@@ -1421,7 +1424,7 @@ function buttonShot(ts) {  // ts < 0: put everything back
   device.rotation.x = -0.5 * lift;  // the bottom tips towards the camera
   contact.material.opacity = 1 - lift;
   finger.visible = ts >= 24 && ts < 30.9;
-  const x = THREE.MathUtils.lerp(14, -14, ease(fade(ts, 27.4, 28.1)));
+  const x = THREE.MathUtils.lerp(-14, 14, ease(fade(ts, 27.4, 28.1)));
   let tip = -4 - 40 * (1 - ease(fade(ts, 24, 24.6))) - 40 * ease(fade(ts, 30.5, 30.9)), flash = 0;
   for (const [at] of PRESSES) {
     const d = (ts - at) / 0.09;
@@ -1538,6 +1541,8 @@ function frame(now) {
   overlayCam.right = camera.aspect;
   overlayCam.updateProjectionMatrix();
   overlayPass.enabled = cardMat.opacity > 0 || labelMat.opacity > 0;
+  contact.position.set(device.position.x, 0.3, device.position.z);
+  contact.rotation.y = device.rotation.y;
   bokeh.uniforms.focus.value = camera.position.distanceTo(controls.target);
   grade.uniforms.time.value = now / 1000;
   if (ready && (heroInView || recording)) {  // scrolled down to the guide: nothing to draw
@@ -1552,13 +1557,15 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-// ── size: keep about 29° across (the Blender render's 70 mm lens) and fit tall screens ──
+// ── size: keep about 29° across (the Blender render's 70 mm lens), tighter on tall screens ──
 function size(w, h) {
   renderer.setSize(w, h, false);
   composer.setPixelRatio(renderer.getPixelRatio());
   composer.setSize(w, h);
   camera.aspect = w / h;
-  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(14.4)) / Math.min(camera.aspect, 16 / 9)));
+  // portrait screens get a tighter crop: the device is in the middle, the sides were empty (0.68 still fits the explode)
+  const zoom = THREE.MathUtils.clamp(0.4 + 0.6 * camera.aspect, 0.68, 1);  // tuning knob
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(14.4)) * zoom / Math.min(camera.aspect, 16 / 9)));
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', () => { if (!recording) size(innerWidth, innerHeight); });
@@ -1854,6 +1861,7 @@ try {
   ready = true;
   setUpRecording();
   if (reduceMotion) $('cta').hidden = false; else setShow(true);  // the page opens with the intro
+  if (showStart !== null) showStart -= (+new URLSearchParams(location.search).get('t') || 0) * 1000;  // ?t=18: start 18 s in
 } catch (e) {
   note(location.protocol === 'file:'
     ? 'Open this page through a web server: run python3 -m http.server 8765 in the repo, then open localhost:8765/demo.html.'
