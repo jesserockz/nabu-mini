@@ -69,6 +69,8 @@
   .hdr-btns { display: flex; gap: 8px; pointer-events: auto; }
 
   /* After the intro: the call to start building, above the controls */
+  .cta:not([hidden]) { animation: rise 1s ease-out both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
   .cta { pointer-events: auto; margin-top: auto; display: grid; justify-items: center; gap: 12px; text-align: center; padding-bottom: 8px; }
   .cta .kicker { margin: 0; font: 0.72rem var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
   .cta h2 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.4rem); font-weight: 600; text-wrap: balance; }
@@ -81,7 +83,7 @@
   a.go:focus-visible, a.ghost:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
   .scroll { font: 0.75rem var(--mono); color: var(--muted); animation: nudge 1.8s ease-in-out infinite; }
   @keyframes nudge { 50% { transform: translateY(4px); } }
-  @media (prefers-reduced-motion: reduce) { .scroll { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .scroll, .cta:not([hidden]) { animation: none; } }
   /* The build guide: chapters as bands, a sticky chapter bar with the steps' progress, panels, step cards */
   .guide { --band: #111217; --card: #17181e; --hair: rgba(233, 234, 238, 0.1); --ok: #4cd07d; --warn: #ffb35c; --warn-soft: #2b1d0c; --soft: rgba(24, 188, 242, 0.12); line-height: 1.55; }
   .wrap { max-width: 980px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
@@ -140,6 +142,14 @@
   .step h3 { margin: 0; font-size: 22px; font-weight: 600; }
   .step p { margin: 0; font-size: 16px; color: var(--muted); }
   .step strong { color: var(--fg); font-weight: 600; }
+  .photo { margin: 6px 0 0; max-width: 360px; }
+  .photo.wide { max-width: 520px; margin-top: 18px; }
+  .photo img { display: block; width: 100%; height: auto; border-radius: 14px; background: #22222a; }
+  .photo figcaption { margin-top: 8px; font-size: 13px; color: var(--muted); }
+  @media (min-width: 821px) {  /* a step's photo beside its text; the last (1fr) row takes the photo's extra height */
+    .step:has(> .photo) { display: grid; grid-template-columns: 1fr 300px; grid-template-rows: repeat(8, auto) 1fr; gap: 10px 32px; }
+    .step > .photo { grid-column: 2; grid-row: 1 / 10; margin: 0; }
+  }
   .tip { font-size: 14px !important; background: var(--soft); color: var(--fg) !important; border-radius: 10px; padding: 9px 13px; }
   .tip.warn { background: var(--warn-soft); }
   .done { margin-top: 4px; display: inline-flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); cursor: pointer; user-select: none; align-self: flex-start; }
@@ -196,9 +206,9 @@
   </header>
   <p class="note" id="note" hidden></p>
   <div class="cta" id="cta" hidden>
-    <p class="kicker">ESPHome &middot; Home Assistant &middot; 3D printed</p>
-    <h2>Build your own Nabu Mini</h2>
-    <p>Print two parts, flash the firmware, and put it together.</p>
+    <p class="kicker">ESPHome &middot; Home Assistant &middot; Voice PE &middot; 3D printed</p>
+    <h2>Nabu Mini</h2>
+    <p>A Home Assistant voice assistant. Print two parts, flash the firmware, and put it together.</p>
     <div class="cta-row">
       <a class="go" href="#build">Start building</a>
       <a class="ghost" href="#intro" id="replay">Replay intro</a>
@@ -237,14 +247,13 @@
           <ul class="list">
             <li><div>Waveshare ESP32-S3-Touch-AMOLED-1.8 (v2)<small>The v2 board: CO5300 panel, CST816 touch</small></div><span>1</span></li>
             <li><div>WS2812B single-LED board, 10 mm<small>Optional. Lights the roof in the face's colour</small></div><span>1</span></li>
-            <li><div>Li-ion battery<small>Optional. Plugs into the board's battery connector</small></div><span>1</span></li>
+            <li><div>Li-ion battery<small>Optional. A 302530 (200 mAh) fits in the module's back, on the board's battery connector</small></div><span>1</span></li>
             <li><div>USB-C cable<small>For the first flash, logs and charging</small></div><span>1</span></li>
             <li><div>Thin wire<small>Three short pieces for the LED</small></div><span>3</span></li>
           </ul></div>
         <div class="panel"><h3>Fixings</h3>
           <ul class="list">
-            <li><div>Magnets, 6 &times; 3 mm<small>In the case's side walls</small></div><span>4</span></li>
-            <li><div>Magnets, 6 &times; 4 mm<small>In the back plate</small></div><span>4</span></li>
+            <li><div>Magnets, 6 &times; 3 mm<small>Four in the back plate, four in the case's side walls</small></div><span>8</span></li>
             <li><div>Alignment pins<small>PLA filament, 1.75 mm, about 11 mm long</small></div><span>7</span></li>
             <li><div>M2 screws<small>Through the back plate into the module</small></div><span>4</span></li>
             <li><div>Felt plugs<small>Over the screws, flush with the back</small></div><span>4</span></li>
@@ -267,11 +276,11 @@
       <div class="specs">
         <div><b>Material</b>White PLA</div>
         <div><b>Nozzle</b>0.4 mm</div>
-        <div><b>Supports</b>None</div>
+        <div><b>Supports</b>Top part only</div>
       </div>
       <div class="prints">
-        <div class="print"><figure><img loading="lazy" src="images/parts/top.png" alt="The top case" width="805" height="805"></figure><b>top.3mf</b><p>The casita-shaped shell round the board and screen, with the USB-C opening, the two button flaps and the side magnets' holes.</p><span class="chip">No supports</span></div>
-        <div class="print"><figure><img loading="lazy" src="images/parts/bottom.png" alt="The back plate" width="805" height="805"></figure><b>bottom.3mf</b><p>The back plate, with the magnet pockets, the pin holes and the screw holes.</p><span class="chip">No supports</span></div>
+        <div class="print"><figure><img loading="lazy" src="images/parts/top.png" alt="The top case" width="805" height="805"></figure><b>top.3mf</b><p>The casita-shaped shell round the board and screen, with the USB-C opening, the two button flaps and the side magnets' holes. Print it <strong>face up</strong>, with supports.</p><span class="chip">Supports &middot; face up</span></div>
+        <div class="print"><figure><img loading="lazy" src="images/parts/bottom.png" alt="The back plate" width="805" height="805"></figure><b>bottom.3mf</b><p>The back plate, with the magnet pockets, the pin holes and the screw holes. Print it <strong>face down</strong>, its outside on the bed.</p><span class="chip">No supports &middot; face down</span></div>
       </div>
     </div>
   </section>
@@ -299,6 +308,7 @@
         </svg>
         <div class="legend"><span><i style="background:#18bcf2"></i>Data</span><span><i style="background:#ff5a4f"></i>Battery +</span><span><i style="background:#e9eaee"></i>Ground</span></div>
       </div>
+      <figure class="photo wide"><img loading="lazy" src="images/build/wiring.jpg" alt="The module from the back: the round LED board above it, its DI wire to IO17, GND to GND and the middle pad to the battery's plus, with a 200 mAh battery in the module's back" width="900" height="900"><figcaption>As built: DI to IO17, GND to GND, power to the battery&rsquo;s plus. The 200 mAh battery sits in the module&rsquo;s back.</figcaption></figure>
       <div class="rules">
         <div class="rule warn"><b>!</b><div><strong>Power it from VBAT, not VBUS.</strong> VBUS is only live while USB is plugged in, so the LED would go dark on battery.</div></div>
         <div class="rule"><b>1</b><div>Data goes to <strong>GPIO17</strong>: it's the <code class="i">LEDs</code> light in Home Assistant.</div></div>
@@ -314,7 +324,8 @@
       <div class="phase">The back plate</div>
       <div class="steps">
         <article class="step"><span class="num">STEP 01</span><h3>Press in the back magnets</h3>
-          <p>Press the four <strong>6 &times; 4 mm magnets</strong> into their pockets: two beside where the LED goes, two lower down. The fifth pocket, at the top, stays empty.</p>
+          <p>Press the four <strong>6 &times; 3 mm magnets</strong> into their pockets: two beside where the LED goes, two lower down. The fifth pocket, at the top, stays empty.</p>
+          <figure class="photo"><img loading="lazy" src="images/build/plate-magnets.jpg" alt="The inside of the back plate with four magnets in their pockets and the alignment pins standing round the edge" width="900" height="900"><figcaption>Magnets and pins in. The round pocket at the top stays empty; the LED board goes just under it.</figcaption></figure>
           <label class="done"><input type="checkbox" id="s01">Done</label></article>
         <article class="step"><span class="num">STEP 02</span><h3>Push in the pins</h3>
           <p>Cut seven pieces of <strong>1.75 mm PLA filament</strong>, about 11 mm each, and push them into the holes round the edge of the plate. They line the case up later.</p>
@@ -322,12 +333,14 @@
         <article class="step"><span class="num">STEP 03</span><h3>Wire and place the LED</h3>
           <p>Solder the LED's three wires as in <a href="#wiring">Chapter 3</a>, then lay the board on the plate just above where the screen sits, <strong>LED facing the front</strong>. It overlaps the empty pocket a little.</p>
           <p class="tip warn">Battery plus (VBAT), not VBUS, or it only lights on USB.</p>
+          <figure class="photo"><img loading="lazy" src="images/build/led-module.jpg" alt="The module on the back plate, the round LED board just above its screen between the two upper magnets" width="900" height="900"><figcaption>The LED board just above the screen, between the two upper magnets.</figcaption></figure>
           <label class="done"><input type="checkbox" id="s03">Done</label></article>
       </div>
       <div class="phase">The case</div>
       <div class="steps">
         <article class="step"><span class="num">STEP 04</span><h3>Press in the side magnets</h3>
           <p>Press the four <strong>6 &times; 3 mm magnets</strong> into the case's side walls from inside, two on each side. They let it snap onto a fridge door.</p>
+          <figure class="photo"><img loading="lazy" src="images/build/case-magnets.jpg" alt="The printed case from the back, two magnets set in its right side wall" width="900" height="900"><figcaption>Two in each side wall, flush with the inside.</figcaption></figure>
           <label class="done"><input type="checkbox" id="s04">Done</label></article>
         <article class="step"><span class="num">STEP 05</span><h3>Drop in the module</h3>
           <p>Lay the module face down in the case: the screen in the window, <strong>USB-C at the opening</strong>, the side buttons under the two flaps.</p>
@@ -335,6 +348,7 @@
         <article class="step"><span class="num">STEP 06</span><h3>Close it</h3>
           <p>Put the back plate on with the pins going into the case, and drive the four <strong>M2 screws</strong> through the plate into the module.</p>
           <p class="tip">Snug them, don't crank them: plastic threads strip easily.</p>
+          <figure class="photo"><img loading="lazy" src="images/build/back-screws.jpg" alt="The back of the finished case with four black screws in their recesses" width="900" height="900"><figcaption>Closed: the four screws in their recesses, ready for the felt.</figcaption></figure>
           <label class="done"><input type="checkbox" id="s06">Done</label></article>
         <article class="step"><span class="num">STEP 07</span><h3>Cover the screws</h3>
           <p>Press the <strong>felt plugs</strong> over the screws, flush with the back.</p>
@@ -538,7 +552,7 @@ function drawCard() {
   c.fillText('Nabu Mini', 1024, 210);
   c.fillStyle = '#b9bdc8';
   c.font = '400 56px "Geist Mono", ui-monospace, monospace';
-  c.fillText('a Home Assistant voice satellite', 1024, 400);
+  c.fillText('a Home Assistant voice assistant', 1024, 400);
   cardTex.needsUpdate = true;
 }
 drawCard();
@@ -831,11 +845,11 @@ ledBody.position.set(114, 23.9, -9.2 + 0.8);
 const ledLens = new THREE.Mesh(new THREE.CircleGeometry(1.8, 32), ledLensMat);
 ledLens.position.set(114, 23.9, -7.58);
 part.led.add(pcb, ledBody, ledLens);
-// Magnets: 6 x 4 mm discs in the four other 6.5 mm pockets, just under the plate's face
-const magnetGeo = new THREE.CylinderGeometry(3, 3, 4, 40).rotateX(Math.PI / 2);
+// Magnets: 6 x 3 mm discs in the four other 6.5 mm pockets, just under the plate's face
+const magnetGeo = new THREE.CylinderGeometry(3, 3, 3, 40).rotateX(Math.PI / 2);
 for (const [x, y] of [[105, 23], [123, 23], [105, -12], [123, -12]]) {
   const magnet = new THREE.Mesh(magnetGeo, metalMat);
-  magnet.position.set(x, y, -13.05);
+  magnet.position.set(x, y, -12.55);  // front at -11.05, 0.2 mm under the plate's face
   part.magnets.add(magnet);
 }
 // The case's side magnets: 6 x 3 mm, two in each side wall (y -6 and 10, 6.85 mm behind the front), in 3.2 mm deep
@@ -1531,7 +1545,9 @@ function frame(now) {
   const lk = showStart === null ? 1 : THREE.MathUtils.smoothstep(ts, 1.4, 3);  // the showcase opens in the dark
   for (const [l, level] of LIGHTS) l.intensity = level * lk;
   scene.environmentIntensity = 0.12 * lk;
-  if (showStart !== null) setCard(fade(ts, SHOW_LEN - 3.5, SHOW_LEN - 2.5), -0.7);  // the name only at the end
+  // the end: on the page the call to build fades in; a recording has no page around it, so it gets the name instead
+  if (showStart !== null) setCard(recording ? fade(ts, SHOW_LEN - 3.5, SHOW_LEN - 2.5) : 0, -0.7);
+  if (showStart !== null && !recording && ts >= SHOW_LEN - 3.5 && $('cta').hidden) { $('cta').hidden = false; $('skip').hidden = true; }
   setLed(face, since);
   // once the parts are apart; not on phones, where the two columns would cover the parts (recordings are 1920 wide)
   labelMat.opacity = labelsOn && (innerWidth >= 700 || recording) ? fade(openP, 0.8, 1) : 0;
