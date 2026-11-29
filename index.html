@@ -1336,9 +1336,9 @@ let shell = null, openP = 0, openTarget = 0, shellOff = 0;  // the top shell; ho
 const EXPLODE = [['shell', 72, 0], ['sideL', 72, 0.05, 10], ['sideR', 72, 0.05, -10], ['module', 44, 0.12], ['led', 26, 0.24],
   ['pins', 16, 0.33], ['magnets', 10, 0.42], ['screws', -12, 0.45], ['felt', -24, 0.5]];
 const PART_S = 0.6, EXPLODE_S = 0.5 + PART_S;  // tuning knobs: snappy
-// The showcase: a 40 s film of all of it. The lights come up on the boot logo with the title, a hero orbit through
+// The showcase: a 51 s film of all of it. The lights come up on the boot logo, a hero orbit through
 // faces with the LED glowing, X-ray, the exploded view (X-ray off half way so the parts show solid), back together,
-// in on the screen for the drawer, gallery and Dice, a spin with the LED, the title again. Camera keys as CAM.
+// in on the screen for the drawer, gallery and Dice, a spin with the LED, then the name. Camera keys as CAM.
 const SHOW_LEN = 51;
 const SHOW_CAM = [[0, [40, 25, 520], [0, 30, 0]], [4.5, [110, 60, 330], [0, 31, 0]], [9, [-60, 45, 300], [0, 31, 0]],
   [11, [-120, 85, 330], [16, 31, 0]], [14.2, [-95, 70, 300], [18, 31, 0]],  // the magnet shot, the door on the right
@@ -1518,7 +1518,7 @@ function frame(now) {
   const lk = showStart === null ? 1 : THREE.MathUtils.smoothstep(ts, 1.4, 3);  // the showcase opens in the dark
   for (const [l, level] of LIGHTS) l.intensity = level * lk;
   scene.environmentIntensity = 0.12 * lk;
-  if (showStart !== null) setCard(ts < 5 ? fade(ts, 0.6, 1.4) * (1 - fade(ts, 3, 3.8)) : fade(ts, SHOW_LEN - 3.5, SHOW_LEN - 2.5), ts < 5 ? 0.68 : -0.7);
+  if (showStart !== null) setCard(fade(ts, SHOW_LEN - 3.5, SHOW_LEN - 2.5), -0.7);  // the name only at the end
   setLed(face, since);
   // once the parts are apart; not on phones, where the two columns would cover the parts (recordings are 1920 wide)
   labelMat.opacity = labelsOn && (innerWidth >= 700 || recording) ? fade(openP, 0.8, 1) : 0;
