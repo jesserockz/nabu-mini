@@ -552,7 +552,8 @@ controls.maxPolarAngle = THREE.MathUtils.degToRad(86);
 controls.target.set(0, 31, 0);
 
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000),
-  new THREE.MeshPhysicalMaterial({ color: 0x1a1a1a, roughness: 0.85, specularIntensity: 0.25 }));
+  new THREE.MeshPhysicalMaterial({ color: 0x1a1a1a, roughness: 0.85, specularIntensity: 0.25, transparent: true }));
+floor.renderOrder = -1;  // transparent only so it can fade out for the fridge; drawn first, under the X-ray parts
 floor.rotation.x = -Math.PI / 2;
 floor.position.y = -0.1;  // just under the case's and the door's bottom faces, or they flicker against it (X-ray shows them)
 floor.receiveShadow = true;
@@ -1495,18 +1496,19 @@ const fade = (t, a, b) => THREE.MathUtils.clamp((t - a) / (b - a), 0, 1);
 // The magnet shot (10-15.6 s): a fridge door slides in on the right, the device jumps the last 4 mm onto it with its
 // side magnets (the snap the IMU test listens for), field lines loop through the steel, the face turns to pizza, then
 // it lets go and the door slides away. A sticky note (76 mm square) and letter magnets give the scale.
-// The door's face is at x -2.5 in the group, facing the device (-x); +z on it is the viewer's right.
+// A whole fridge front (1700 mm tall), so it runs off every edge of the frame; it slides past along z, in from the camera's side and out into the fog.
+// The door's face is at x -2.5 in the group, facing the device (-x); +z on it is toward the camera.
 const fridgeMat = new THREE.MeshStandardMaterial({ color: 0x9fd3c0, roughness: 0.3 });  // a retro mint fridge
 const door = new THREE.Group();
-const doorBody = new THREE.Mesh(new THREE.BoxGeometry(5, 240, 200), fridgeMat);
-doorBody.position.y = 120;
+const doorBody = new THREE.Mesh(new THREE.BoxGeometry(5, 1700, 1800), fridgeMat);
+doorBody.position.set(0, 200, -600);  // y -650 to 1050, z -1500 to 300: the far end goes into the fog, not to an edge
 doorBody.castShadow = doorBody.receiveShadow = true;
 const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe6e6e6, metalness: 1, roughness: 0.15 });
-const fridgeHandle = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 80, 20), chromeMat);
-fridgeHandle.position.set(-9, 160, 85);
-for (const y of [125, 195]) {
-  const post = new THREE.Mesh(new THREE.BoxGeometry(7, 4, 4), chromeMat);
-  post.position.set(-6, y, 85);
+const fridgeHandle = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 500, 20), chromeMat);
+fridgeHandle.position.set(-12, 400, 260);
+for (const y of [170, 630]) {
+  const post = new THREE.Mesh(new THREE.BoxGeometry(12, 6, 6), chromeMat);
+  post.position.set(-7, y, 260);
   door.add(post);
 }
 door.add(doorBody, fridgeHandle);
@@ -1579,14 +1581,13 @@ for (let k = 0; k < 4; k++) {  // loops from the lower right magnet (y 17) throu
 }
 device.add(field);
 // The floor fades to the background while the fridge is in, so the device reads as hanging on the door
-const FLOOR_COLOR = floor.material.color.clone(), BG_COLOR = new THREE.Color(BG);
 let floorGone = 0;
 function magnetShot(ts) {  // ts < 0: everything back as it was
-  floorGone = ease(fade(ts, 10.2, 11.2)) * (1 - ease(fade(ts, 14.8, 15.6)));
-  floor.material.color.lerpColors(FLOOR_COLOR, BG_COLOR, floorGone);
-  floor.material.specularIntensity = 0.25 * (1 - floorGone);
+  floorGone = ease(fade(ts, 9.9, 10.7)) * (1 - ease(fade(ts, 15.3, 15.9)));
+  floor.material.opacity = 1 - floorGone;  // see-through, as the door runs on below it
+  floor.visible = floorGone < 1;
   const arrive = 1 - (1 - fade(ts, 10.2, 11.9)) ** 3, leave = fade(ts, 14.7, 15.6) ** 2;
-  door.position.x = 30.5 + 2.5 + (1 - arrive + leave) * 260;
+  door.position.set(30.5 + 2.5, 0, (1 - arrive - leave) * 2200);  // in from the camera's side, out into the dark
   door.visible = ts >= 10.1 && ts < 15.7;
   if (ts >= 0) doorBody.material = xray ? xrayMat : fridgeMat;  // see-through too, if X-ray is on
   const hit = ts - 12.1;  // the jump ends here: a short recoil
