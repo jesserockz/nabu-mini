@@ -47,14 +47,14 @@
   .note code { color: var(--fg); }
   /* the intro waits on the exploded view: Continue centred at the bottom, a hint above it */
   .resume { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
-    display: grid; justify-items: center; gap: 10px; pointer-events: none; animation: rise 0.6s ease-out both; }
+    display: grid; justify-items: center; gap: 20px; pointer-events: none; animation: rise 0.6s ease-out both; }
   .resume button { pointer-events: auto; }
   .resume p { margin: 0; font: 0.8rem var(--mono); color: var(--muted); }
   .resume button { font: 600 1rem/1 var(--display); color: #04121a; background: var(--dot); border: 0;
-    border-radius: 10px; padding: 14px 24px; box-shadow: 0 0 24px rgba(24, 188, 242, 0.35); }
+    border-radius: 999px; padding: 14px 24px; box-shadow: 0 0 24px rgba(24, 188, 242, 0.35); }
   .resume button:hover { filter: brightness(1.1); }
   .resume button:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
-  /* Hotspots on the exploded parts: a pulsing dot, its name and spec on hover, focus or tap */
+  /* Hotspots on the exploded parts: a pulsing dot, its name and what it's for on hover, focus or tap */
   .hotspots { position: absolute; inset: 0; pointer-events: none; animation: rise 0.5s ease-out both; }
   /* warm orange against the blue X-ray, a dark ring to lift it off bright parts */
   .hs { --hs: #ff9a3d; position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0; min-height: 0;
@@ -64,7 +64,8 @@
   .hs::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; border: 3px solid var(--hs); animation: ping 1.6s ease-out infinite; }
   @keyframes ping { from { transform: scale(0.5); opacity: 1; } to { transform: scale(1.9); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .hs::after { animation: none; opacity: 0.5; } }
-  .hs .tip { position: absolute; bottom: calc(100% - 2px); left: 10px; display: grid; gap: 3px; text-align: left; white-space: nowrap;
+  .hs .tip { position: absolute; bottom: calc(100% - 2px); left: 10px; display: grid; gap: 3px; text-align: left;
+    width: max-content; max-width: var(--room, 20rem); box-sizing: border-box;  /* one line, wrapped where the screen runs out (placeHotspots) */
     padding: 9px 12px; border-radius: 10px; background: rgba(13, 14, 18, 0.88); border: 1px solid var(--line);
     backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); opacity: 0; transform: translateY(4px);
     transition: opacity 0.15s, transform 0.15s; pointer-events: none; }
@@ -76,7 +77,7 @@
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; pointer-events: auto; }
   button, select {
     font: 500 0.9rem/1 var(--display); color: var(--fg); background: var(--panel);
-    border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-height: 40px;
+    border: 1px solid var(--line); border-radius: 999px; padding: 10px 16px; min-height: 40px;
     backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); cursor: pointer;
   }
   button:hover, select:hover { border-color: rgba(233, 234, 238, 0.3); }
@@ -89,7 +90,7 @@
   select { max-width: 11rem; }
   .hint { font: 0.75rem var(--mono); color: var(--muted); margin-left: auto; }
   @media (max-width: 560px) {
-    .hint, #tour, #ui, #labels, label.pick, #rec, .cta .kicker { display: none; }  /* phones: the call and the main three */
+    .hint, #tour, #ui, #labels, label.pick, #rec, .cta .kicker .more { display: none; }  /* phones: the call and the main three */
   }
   .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
   #info { display: grid; gap: 6px; }
@@ -103,13 +104,13 @@
   .cta .kicker { margin: 0; font: 0.72rem var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
   .cta h2 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.4rem); font-weight: 600; text-wrap: balance; }
   .cta p { margin: 0; color: var(--muted); max-width: 32rem; }
-  /* wide screens: just under the device in the end view (its bottom edge is at ~53 % of the height), not down at the
+  /* wide screens: just under the device in the end view (--under: its bottom edge, from placeCta), not down at the
      bottom; with reduced motion the tour keeps moving the camera, so it stays at the bottom there */
-  @media (min-width: 900px) and (min-aspect-ratio: 5/4) and (min-height: 600px) and (prefers-reduced-motion: no-preference) {
-    .cta { position: absolute; left: 0; right: 0; top: 57%; margin: 0; }  /* tuning knob: top */
+  @media (min-width: 700px) and (min-height: 600px) and (prefers-reduced-motion: no-preference) {
+    .cta { position: absolute; left: 0; right: 0; top: calc(var(--under, 53%) + 20px); margin: 0; }  /* tuning knob: the gap */
   }
   .cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
-  a.go, a.ghost { font: 600 1rem/1 var(--display); text-decoration: none; border-radius: 10px; padding: 14px 22px; }
+  a.go, a.ghost { font: 600 1rem/1 var(--display); text-decoration: none; border-radius: 999px; padding: 14px 24px; }
   a.go { color: #04121a; background: var(--dot); box-shadow: 0 0 24px rgba(24, 188, 242, 0.35); }
   a.go:hover { filter: brightness(1.1); }
   a.ghost { color: var(--fg); border: 1px solid var(--line); background: var(--panel); }
@@ -208,7 +209,7 @@
   .ol > li > div { min-width: 0; padding-top: 3px; }
   .code { position: relative; margin-top: 10px; }
   .code pre { background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: 14px 16px; margin: 0; overflow-x: auto; font: 13.5px/1.6 var(--mono); color: var(--fg); }
-  .copy { position: absolute; top: 8px; right: 8px; font: 500 12px var(--display); min-height: 0; padding: 4px 10px; border-radius: 8px; }
+  .copy { position: absolute; top: 8px; right: 8px; font: 500 12px var(--display); min-height: 0; padding: 4px 12px; border-radius: 999px; }
   .notice { margin-top: 24px; background: var(--soft); border-radius: 14px; padding: 16px 18px; font-size: 15px; color: #c9ccd4; }
   .notice p { margin: 0; }
   .notice strong { color: var(--fg); }
@@ -251,9 +252,9 @@
   <div class="resume" id="resume" hidden><p id="hsHint">Hover a dot to see the part</p><button type="button" id="resumeBtn">Continue &#9654;</button></div>
   <p class="note" id="note" hidden></p>
   <div class="cta" id="cta" hidden>
-    <p class="kicker">ESPHome &middot; Home Assistant &middot; Voice PE &middot; 3D printed</p>
-    <h2>Nabu Mini</h2>
-    <p>A Home Assistant voice assistant. Print two parts, flash the firmware, and put it together.</p>
+    <p class="kicker">Nabu Mini<span class="more"> &middot; ESPHome &middot; Voice PE &middot; 3D printed</span></p>
+    <h2>A smart speaker on the go</h2>
+    <p>Private and secure, with Home Assistant</p>
     <div class="cta-row">
       <a class="go" href="#build">Start building</a>
       <a class="ghost" href="#intro" id="replay">Replay intro</a>
@@ -489,6 +490,7 @@ api_encryption_key: "&lt;32 bytes base64&gt;"</pre><button class="copy" type="bu
 
   <footer class="gfoot"><div class="wrap">
     <span>Nabu Mini &middot; the Casita face on an AMOLED &middot; community project</span>
+    <span>The big version: <a href="https://github.com/marcinbauer-ohf/voice-pe-casita-face" target="_blank" rel="noopener">the Casita face on a Voice PE&nbsp;&#8599;</a></span>
     <span>A personal project, not an official Open Home Foundation or Nabu Casa product.</span>
   </div></footer>
 </main>
@@ -643,25 +645,31 @@ const cardMat = new THREE.MeshBasicMaterial({ map: cardTex, transparent: true, o
 const cardMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), cardMat);
 const overlay = new THREE.Scene();
 overlay.add(cardMesh);
-// The wake word, said just before the face starts listening: a subtitle in the same overlay, so recordings have it
+// What's said: the wake word just before the face starts listening, then what's said into the walkie-talkie. A subtitle
+// in the same overlay, so recordings have it. 1280 canvas px a unit of the overlay (its height is 2).
+const SAY_WAKE = '\u201cOkay Nabu\u2026\u201d', SAY_WALKIE = 'Announce: \u201cDinner is ready!\u201d';
+const SAY_SENT = 'Sent to the home speakers';  // once BOOT is let go
 const wakeCanvas = document.createElement('canvas');
-wakeCanvas.width = 1024; wakeCanvas.height = 160;
+wakeCanvas.width = 2048; wakeCanvas.height = 160;
 const wakeTex = new THREE.CanvasTexture(wakeCanvas);
 wakeTex.colorSpace = THREE.SRGBColorSpace;
-function drawWake() {
+let wakeText = SAY_WAKE, wakeW = 0;  // what's on it, and how wide (overlay units)
+function drawWake(text = wakeText) {
   const c = wakeCanvas.getContext('2d');
-  c.clearRect(0, 0, 1024, 160);
+  c.clearRect(0, 0, 2048, 160);
   c.textAlign = 'center';
   c.textBaseline = 'middle';
   c.fillStyle = '#ffffff';
   c.font = '500 84px "Geist", system-ui, sans-serif';
-  c.fillText('\u201cOkay Nabu\u2026\u201d', 512, 80);
+  c.fillText(text, 1024, 80);
+  wakeText = text;
+  wakeW = c.measureText(text).width / 1280;
   wakeTex.needsUpdate = true;
 }
 drawWake();
-document.fonts?.ready.then(drawWake);
+document.fonts?.ready.then(() => drawWake());
 const wakeMat = new THREE.MeshBasicMaterial({ map: wakeTex, transparent: true, opacity: 0, depthTest: false, depthWrite: false });
-const wakeMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.125), wakeMat);
+const wakeMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.125), wakeMat);
 wakeMesh.position.y = -0.72;
 overlay.add(wakeMesh);
 const overlayCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
@@ -1372,15 +1380,15 @@ function drawUI(t) {
   return label;
 }
 
-// Labels on the parts in the exploded view: a name and a spec on a leader line from each part, drawn into the
-// picture (over everything, like the title card) so recordings have them. [part, anchor in 3MF mm, name, spec].
-// Labels button: on by default.
+// Labels on the parts in the exploded view: a name and what it lets you do, on a leader line from each part, drawn
+// into the picture (over everything, like the title card) so recordings have them. [part, anchor in 3MF mm, name, use].
+// The specs are in the guide's parts list. Labels button: on by default.
 const LABELS = [
-  ['sideR', [138.45, 10, -6.85], 'Magnets', '6 \u00d7 3 mm, in the side walls'],
-  ['module', [114, 18.65, -1.25], 'AMOLED module', '1.8 in, 448x368, touch'],
-  ['module', [106, 0, -4.6], 'ESP32-S3 board', 'speaker, mic, IMU, PMU'],
-  ['led', [114, 23.9, -7.6], 'WS2812B LED', '10 mm board, lights the roof'],
-  ['magnets', [123, 23, -11.05], 'Magnets', '6 \u00d7 3 mm, in the back plate'],
+  ['sideR', [138.45, 10, -6.85], 'Side magnets', 'Snaps sideways onto a fridge door'],
+  ['module', [114, 18.65, -1.25], 'Touch screen', 'Tap to talk, swipe for controls and toys'],
+  ['module', [106, 0, -4.6], 'Board', 'Hears you, talks back, runs on battery'],
+  ['led', [114, 23.9, -7.6], 'Roof light', 'Glows with the face, seen across the room'],
+  ['magnets', [123, 23, -11.05], 'Back magnets', 'Hangs flat on a fridge or any steel'],
 ];
 const labelCanvas = document.createElement('canvas');
 const lctx = labelCanvas.getContext('2d');
@@ -1422,6 +1430,7 @@ function placeHotspots() {
     const x = (lv.x + 1) / 2 * w, y = (1 - lv.y) / 2 * h;
     hs.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     hs.el.classList.toggle('flip', x > w / 2);  // the tooltip opens towards the middle, so it stays on screen
+    hs.el.style.setProperty('--room', `${Math.round(Math.max(120, (x > w / 2 ? x : w - x) - 4))}px`);  // up to 16 px off the far edge
   }
 }
 function drawLabels() {
@@ -1778,8 +1787,15 @@ function frame(now) {
   overlayCam.left = -camera.aspect;
   overlayCam.right = camera.aspect;
   overlayCam.updateProjectionMatrix();
-  // "Okay Nabu" just before the listening face (6.5 s), gone as it turns happy (8.5 s)
-  wakeMat.opacity = showStart === null ? 0 : fade(ts, 5.6, 5.9) * (1 - fade(ts, 8.1, 8.5));
+  // "Okay Nabu" just before the listening face (6.5 s), gone as it turns happy (8.5 s); the walkie-talkie's message
+  // while BOOT is held (HOLD), then, let go, that it was sent, gone before the UI demo (34.5 s). Each swap of the
+  // text happens while it's faded out.
+  const say = ts < 20 ? SAY_WAKE : ts < HOLD[1] + 0.2 ? SAY_WALKIE : SAY_SENT;
+  if (say !== wakeText) drawWake(say);
+  wakeMesh.scale.setScalar(Math.min(1, 1.8 * camera.aspect / wakeW));  // narrow screens: smaller, not cut off
+  wakeMat.opacity = showStart === null ? 0 : fade(ts, 5.6, 5.9) * (1 - fade(ts, 8.1, 8.5))
+    + fade(ts, HOLD[0] + 0.3, HOLD[0] + 0.6) * (1 - fade(ts, HOLD[1], HOLD[1] + 0.2))
+    + fade(ts, HOLD[1] + 0.2, HOLD[1] + 0.4) * (1 - fade(ts, 34.1, 34.4));
   overlayPass.enabled = cardMat.opacity > 0 || labelMat.opacity > 0 || wakeMat.opacity > 0;
   contact.position.set(device.position.x, 0.3, device.position.z);
   contact.rotation.y = device.rotation.y;
@@ -1809,6 +1825,21 @@ function size(w, h) {
   const zoom = THREE.MathUtils.clamp(0.4 + 0.6 * camera.aspect, 0.68, 1.15);  // tuning knob
   camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(14.4)) * zoom / Math.min(camera.aspect, 16 / 9)));
   camera.updateProjectionMatrix();
+  placeCta();
+}
+// Wide screens: the call to build sits just under the device as the end view frames it. Where that is moves with
+// the aspect (the fov does), so: the front bottom edge seen from the last showcase camera, as a share of the height,
+// for .cta's top in CSS.
+let deviceFront = 0;  // z of the device's front, once the case is in
+const endCam = new THREE.PerspectiveCamera(), endPt = new THREE.Vector3();
+function placeCta() {
+  const [, pos, look] = SHOW_CAM.at(-1);
+  endCam.copy(camera);
+  endCam.position.set(...pos);
+  endCam.lookAt(...look);
+  endCam.updateMatrixWorld();
+  const y = (1 - endPt.set(0, 0, deviceFront).project(endCam).y) / 2;
+  $('cta').style.setProperty('--under', `${(100 * y).toFixed(2)}%`);
 }
 addEventListener('resize', () => { if (!recording) size(innerWidth, innerHeight); });
 size(innerWidth, innerHeight);
@@ -2108,6 +2139,8 @@ try {
   const box = new THREE.Box3().setFromObject(model);
   const c = box.getCenter(new THREE.Vector3());
   model.position.set(-c.x, -box.min.y, -c.z);
+  deviceFront = (box.max.z - box.min.z) / 2;
+  placeCta();
   const sel = $('face');
   for (const name of Object.keys(FACES).sort()) sel.add(new Option(`${name} (${FACES[name].length})`, name));
   t0 = performance.now();
