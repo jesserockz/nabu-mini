@@ -103,6 +103,11 @@
   .cta .kicker { margin: 0; font: 0.72rem var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
   .cta h2 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.4rem); font-weight: 600; text-wrap: balance; }
   .cta p { margin: 0; color: var(--muted); max-width: 32rem; }
+  /* wide screens: just under the device in the end view (its bottom edge is at ~53 % of the height), not down at the
+     bottom; with reduced motion the tour keeps moving the camera, so it stays at the bottom there */
+  @media (min-width: 900px) and (min-aspect-ratio: 5/4) and (min-height: 600px) and (prefers-reduced-motion: no-preference) {
+    .cta { position: absolute; left: 0; right: 0; top: 57%; margin: 0; }  /* tuning knob: top */
+  }
   .cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
   a.go, a.ghost { font: 600 1rem/1 var(--display); text-decoration: none; border-radius: 10px; padding: 14px 22px; }
   a.go { color: #04121a; background: var(--dot); box-shadow: 0 0 24px rgba(24, 188, 242, 0.35); }
@@ -505,7 +510,6 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 
 const $ = (id) => document.getElementById(id);
@@ -574,18 +578,46 @@ rim.target.position.set(0, 35, 0);
 const fill = new THREE.DirectionalLight(0xffffff, 0.4);
 fill.position.set(0, 80, 400);
 scene.add(rim, rim.target, fill);
+// The room's ceiling light, for the light_on face in the showcase: warm light from above, the dark room going a warm grey.
+// In the scene from the start at 0, so switching it on doesn't recompile every material (a stutter)
+const roomLight = new THREE.HemisphereLight(0xffe2b8, 0x2a2118, 0);
+scene.add(roomLight);
+const BG_COLOR = new THREE.Color(BG), ROOM_COLOR = new THREE.Color(0x4a4239);
 const LIGHTS = [[key, key.intensity], [rim, rim.intensity], [fill, fill.intensity]];  // their levels, for the showcase's fade-in
 
 // The lens: depth of field (focus follows the camera), bloom on the dots and highlights, then a vignette and grain
 // No MSAA in the composer's buffers (every pass would pay for it, it halved the frame rate): SMAA once at the end
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }));
-composer.addPass(new RenderPass(scene, camera));
+// The scene is drawn once, into its own target with a depth texture, and the bokeh reads both: BokehPass would
+// otherwise draw the whole scene a second time for its depth (a third of the draw calls, 3 ms at 3000 px)
+const sceneRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
 const bokeh = new BokehPass(scene, camera, { focus: 330, aperture: 0.00003, maxblur: 0.008 });
+bokeh.materialBokeh.defines.DEPTH_PACKING = 0;  // the depth buffer itself, not BokehPass's packed RGBA depth
+bokeh.render = function (renderer, writeBuffer) {
+  renderer.setRenderTarget(sceneRT);
+  renderer.clear();
+  renderer.render(scene, camera);
+  this.uniforms.tColor.value = sceneRT.texture;
+  this.uniforms.tDepth.value = sceneRT.depthTexture;
+  this.uniforms.nearClip.value = camera.near;
+  this.uniforms.farClip.value = camera.far;
+  renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+  this.fsQuad.render(renderer);
+};
 composer.addPass(bokeh);
 composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.25, 0.3, 0.9));
-composer.addPass(new OutputPass());
-const smaa = new SMAAPass(1, 1);  // on the tone-mapped image, before the title, labels and grain
-composer.addPass(smaa);
+// Tone mapping, then the vignette and grain in the same pass (one full-screen pass fewer)
+const output = new OutputPass();
+output.uniforms.time = { value: 0 };
+output.material.onBeforeCompile = (sh) => {
+  sh.fragmentShader = sh.fragmentShader.replace('void main', `uniform float time;
+    float rand(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main`).replace(/}\s*$/, `
+    gl_FragColor.rgb *= mix(1.0, 0.25, smoothstep(0.3, 0.85, length(vUv - 0.5)));  // vignette
+    gl_FragColor.rgb += (rand(vUv * 997.0 + fract(time) * 61.0) - 0.5) * 0.03;     // grain
+  }`);
+};
+composer.addPass(output);
 // The showcase's title card, drawn over the finished image (after tone mapping, before the grain) so recordings
 // have it: an orthographic overlay with one textured plane
 const cardCanvas = document.createElement('canvas');
@@ -644,19 +676,8 @@ function setCard(k, y) {  // k: opacity, y: height (-1 bottom, 1 top)
   overlayCam.right = camera.aspect;
   overlayCam.updateProjectionMatrix();
 }
-const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 } },
-  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; varying vec2 vUv;
-    float rand(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-    void main() {
-      vec4 c = texture2D(tDiffuse, vUv);
-      c.rgb *= mix(1.0, 0.25, smoothstep(0.3, 0.85, length(vUv - 0.5)));  // vignette
-      c.rgb += (rand(vUv * 997.0 + fract(time) * 61.0) - 0.5) * 0.03;    // grain
-      gl_FragColor = c;
-    }`,
-});
-composer.addPass(grade);
+const smaa = new SMAAPass(1, 1);  // last, on the finished image: the grain is under its edge threshold
+composer.addPass(smaa);
 
 // ── the device ───────────────────────────────────────────────────────────────
 // Everything inside `model` is in the 3MF's own mm: front face +Z, roof +Y, assembled. The screen window is
@@ -1471,23 +1492,25 @@ let shell = null, openP = 0, openTarget = 0, shellOff = 0;  // the top shell; ho
 const EXPLODE = [['shell', 72, 0], ['sideL', 72, 0.05, 10], ['sideR', 72, 0.05, -10], ['module', 44, 0.12], ['led', 26, 0.24],
   ['pins', 16, 0.33], ['magnets', 10, 0.42], ['screws', -12, 0.45], ['felt', -24, 0.5]];
 const PART_S = 0.6, EXPLODE_S = 0.5 + PART_S;  // tuning knobs: snappy
-// The showcase: a 51 s film of all of it. The lights come up on the boot logo, a hero orbit through
+// The showcase: a 53.5 s film of all of it. The lights come up on the boot logo, a hero orbit through
 // faces with the LED glowing, X-ray, the exploded view (X-ray off half way so the parts show solid), back together,
-// in on the screen for the drawer, gallery and Dice, a spin with the LED, then the name. Camera keys as CAM.
-const SHOW_LEN = 51;
+// the buttons (mute, the gallery, the walkie-talkie), in on the screen for the drawer, gallery and Dice, a spin with
+// the LED, then the name. Camera keys as CAM.
+const SHOW_LEN = 53.5;
 const SHOW_CAM = [[0, [40, 25, 520], [0, 30, 0]], [4.5, [110, 60, 330], [0, 31, 0]], [9, [-60, 45, 300], [0, 31, 0]],
   [11, [-120, 85, 330], [16, 31, 0]], [14.2, [-95, 70, 300], [18, 31, 0]],  // the magnet shot, the door on the right
   // the explode from the same (left) side as the fridge, so the camera keeps orbiting one way instead of crossing over
   [15.5, [-200, 120, 260], [0, 31, 10]], [19, [-315, 165, 215], [0, 31, 30]], [21.5, [-250, 140, 260], [0, 31, 25]],
-  [23.5, [60, 16, 300], [0, 28, 0]], [30.5, [-48, 14, 290], [0, 28, 0]],  // the buttons, from low in front, roof in frame
-  [31.5, [60, 50, 320], [0, 31, 0]], [33, [14, 30, 185], [0, 24, 0]], [42, [10, 30, 175], [0, 24, 0]],
-  [44, [160, 90, 300], [0, 31, 0]], [47, [0, 45, 380], [0, 4, 0]], [51, [0, 47, 400], [0, 4, 0]]];  // device high, the title under it
+  [23.5, [60, 16, 300], [0, 28, 0]], [33, [-48, 14, 290], [0, 28, 0]],  // the buttons, from low in front, roof in frame
+  [34, [60, 50, 320], [0, 31, 0]], [35.5, [14, 30, 185], [0, 24, 0]], [44.5, [10, 30, 175], [0, 24, 0]],
+  [46.5, [160, 90, 300], [0, 31, 0]], [49.5, [0, 45, 380], [0, 4, 0]], [53.5, [0, 47, 400], [0, 4, 0]]];  // device high, the title under it
 const SHOW_SCREEN = [[0, null, 0], [1.2, 'logo', 150], [4, 'default', FRAME_MS], [6.5, 'listening', FRAME_MS],
   [8.5, 'happy', FRAME_MS], [10.5, 'heart', FRAME_MS], [12.1, 'pizza', FRAME_MS], [15.6, 'cool', FRAME_MS], [23, 'default', FRAME_MS],
-  [25, 'muted', FRAME_MS], [26.75, 'unmuted', FRAME_MS], [28.7, 'default', FRAME_MS], [42.5, 'light_on', FRAME_MS],
-  [45, 'joy', FRAME_MS], [47.5, 'default', FRAME_MS]];
-const SHOW_UI = [32, 42.5, 0.8];  // the UI demo, from 0.8 s into it, between these times
-const SHOW_XRAY = [15.4, 19.8], SHOW_OPEN = [15.8, 21.6], SHOW_SPIN = [42.8, 46.8];
+  [25, 'muted', FRAME_MS], [26.75, 'unmuted', FRAME_MS], [28.7, 'default', FRAME_MS],
+  [31.25, 'walkie', FRAME_MS], [32.7, 'ok', FRAME_MS], [33.5, 'default', FRAME_MS],  // BOOT held: 250 ms in, then sent
+  [45, 'light_on', FRAME_MS], [47.5, 'joy', FRAME_MS], [50, 'default', FRAME_MS]];
+const SHOW_UI = [34.5, 45, 0.8];  // the UI demo, from 0.8 s into it, between these times
+const SHOW_XRAY = [15.4, 19.8], SHOW_OPEN = [15.8, 21.6], SHOW_SPIN = [45.3, 49.3];
 let showStart = null;  // performance.now() when the showcase started, or null
 // It waits on the exploded view (camera settled, hotspots on the parts) until Continue; not in a recording
 const SHOW_PAUSE = 19;
@@ -1602,28 +1625,31 @@ function magnetShot(ts) {  // ts < 0: everything back as it was
 }
 magnetShot(-1);
 
-// The button shot (23.5-31.5 s): the device lifts and tips so its bottom faces the camera, and a fingertip presses
+// The button shot (23.5-34 s): the device lifts and tips so its bottom faces the camera, and a fingertip presses
 // the flaps: PWR (x 100, under the left flap seen from the front) twice, muting and unmuting the mic; BOOT (x 128) twice double,
-// opening and closing the toys gallery. A ring flashes at the flap on each press.
+// opening and closing the toys gallery, then held for the walkie-talkie. A ring flashes at the flap on each press.
 const PRESSES = [[24.8, -14], [26.6, -14], [28.4, 14], [28.65, 14], [30.1, 14], [30.35, 14]];  // [s, device x]
 const SHOW_GALLERY = [28.75, 30.45];  // BOOT's double presses open and close it
+const HOLD = [31, 32.7];  // BOOT held down, then let go: talk, send
 const finger = new THREE.Mesh(new THREE.CapsuleGeometry(5.5, 14, 8, 20), new THREE.MeshStandardMaterial({ color: 0xdcbca6, roughness: 0.65 }));
 const ring = new THREE.Mesh(new THREE.TorusGeometry(4, 0.35, 8, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({
   color: new THREE.Color(0x6cc4ff).multiplyScalar(3), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
 device.add(finger, ring);
 function buttonShot(ts) {  // ts < 0: put everything back
-  const lift = ease(fade(ts, 23.5, 24.4)) * (1 - ease(fade(ts, 30.8, 31.6)));
+  const lift = ease(fade(ts, 23.5, 24.4)) * (1 - ease(fade(ts, 33.3, 34.1)));
   device.position.y = 18 * lift;
   device.rotation.x = -0.5 * lift;  // the bottom tips towards the camera
   contact.material.opacity = (1 - lift) * (1 - floorGone);
-  finger.visible = ts >= 24 && ts < 30.9;
+  finger.visible = ts >= 24 && ts < 33.4;
   const x = THREE.MathUtils.lerp(-14, 14, ease(fade(ts, 27.4, 28.1)));
-  let tip = -4 - 40 * (1 - ease(fade(ts, 24, 24.6))) - 40 * ease(fade(ts, 30.5, 30.9)), flash = 0;
+  let tip = -4 - 40 * (1 - ease(fade(ts, 24, 24.6))) - 40 * ease(fade(ts, 33, 33.4)), flash = 0;
   for (const [at] of PRESSES) {
     const d = (ts - at) / 0.09;
     tip += 4.8 * Math.exp(-d * d);  // down onto the flap and 0.8 mm in
     if (ts >= at) flash = Math.max(flash, Math.exp(-(ts - at) * 5));
   }
+  tip += 4.8 * fade(ts, HOLD[0] - 0.09, HOLD[0]) * (1 - fade(ts, HOLD[1], HOLD[1] + 0.09));  // and held there
+  if (ts >= HOLD[0]) flash = Math.max(flash, Math.exp(-(ts - HOLD[0]) * 5));
   finger.position.set(x, tip - 12.5, 1.95);  // the device's bottom is y 0; the flaps 5.75 mm behind the front
   const last = PRESSES.findLast(([at]) => ts >= at);
   ring.position.set(last ? last[1] : 0, -0.3, 1.95);
@@ -1731,7 +1757,12 @@ function frame(now) {
   }
   const lk = showStart === null ? 1 : THREE.MathUtils.smoothstep(ts, 1.4, 3);  // the showcase opens in the dark
   for (const [l, level] of LIGHTS) l.intensity = level * lk;
-  scene.environmentIntensity = 0.12 * lk;
+  // the light_on face (45-47.5 s): the room light clicks on as the bulb lights, and off before the next face
+  const room = showStart === null ? 0 : fade(ts, 45.3, 45.4) * (1 - fade(ts, 47.2, 47.3));
+  roomLight.intensity = 1.4 * room;
+  scene.environmentIntensity = 0.12 * lk + 0.3 * room;
+  scene.background.lerpColors(BG_COLOR, ROOM_COLOR, room);
+  scene.fog.color.copy(scene.background);
   // the end: on the page the call to build fades in; a recording has no page around it, so it gets the name instead
   if (showStart !== null) setCard(recording ? fade(ts, SHOW_LEN - 3.5, SHOW_LEN - 2.5) : 0, -0.7);
   if (showStart !== null && !recording && ts >= SHOW_LEN - 3.5 && $('cta').hidden) { $('cta').hidden = false; $('skip').hidden = true; }
@@ -1753,7 +1784,7 @@ function frame(now) {
   contact.position.set(device.position.x, 0.3, device.position.z);
   contact.rotation.y = device.rotation.y;
   bokeh.uniforms.focus.value = camera.position.distanceTo(controls.target);
-  grade.uniforms.time.value = now / 1000;
+  output.uniforms.time.value = now / 1000;
   if (ready && (heroInView || recording)) {  // scrolled down to the guide: nothing to draw
     composer.render();
     // ponytail: one-way resolution step-down, every 60 frames slower than ~45 fps; a phone that recovers stays soft
@@ -1771,6 +1802,7 @@ function size(w, h) {
   renderer.setSize(w, h, false);
   composer.setPixelRatio(renderer.getPixelRatio());
   composer.setSize(w, h);
+  sceneRT.setSize(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
   camera.aspect = w / h;
   // portrait screens get a tighter crop (the sides were empty; 0.68 still fits the explode), landscape a 15% wider one
   // (at 1 the roof and the exploded parts touched the edges)
@@ -1870,7 +1902,6 @@ function setXray(on) {
   glassMat.transparent = on;
   glassMat.opacity = on ? 0.35 : 1;
   glassMat.depthWrite = !on;  // see-through glass mustn't hide the outlines behind it, by draw order
-  bokeh.enabled = !on;  // its depth pass would see the invisible outline surfaces
   glassMat.needsUpdate = true;
 }
 $('xray').addEventListener('click', () => setXray(!xray));
@@ -2053,7 +2084,7 @@ if (new URLSearchParams(location.search).has('bench')) {
       const med = (v) => v.sort((x, y) => x - y)[v.length >> 1], p95 = (v) => v.sort((x, y) => x - y)[Math.floor(v.length * 0.95)];
       const seg = (name, from, to) => { const r = rows.filter((o) => o.ts >= from && o.ts < to);
         return { name, frames: r.length, fps: +(r.length / (to - from)).toFixed(1), js: +med(r.map((o) => o.js)).toFixed(2), gpu: +med(r.map((o) => o.gpu)).toFixed(2), gpu95: +p95(r.map((o) => o.gpu)).toFixed(2), calls: med(r.map((o) => o.calls)), tris: med(r.map((o) => o.tris)) }; };
-      window.bench = { buffer: `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`, segments: [seg('all', 0, SHOW_LEN), seg('front', 2, 10), seg('xray', 10, 15.8), seg('explode', 16.5, 21.6), seg('gallery', 28.75, 30.5), seg('ui', 32, 42.5), seg('spin', 42.8, 46.8)] };
+      window.bench = { buffer: `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`, segments: [seg('all', 0, SHOW_LEN), seg('front', 2, 10), seg('xray', 10, 15.8), seg('explode', 16.5, 21.6), seg('gallery', 28.75, 30.5), seg('walkie', 30.9, 33.5), seg('ui', 34.5, 45), seg('spin', 45.3, 49.3)] };
       console.table(window.bench.segments);
     }
   };
